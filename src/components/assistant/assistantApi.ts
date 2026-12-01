@@ -1,64 +1,72 @@
 /**
- * Transport layer for the floating Library Assistant.
+ * Transport and dispatch layer for the floating Library Assistant.
  *
- * The UI only ever talks to `askAssistant()`. Today that resolves against the
- * existing rule-based engine (mock). To connect the Node.js/Express AI service,
- * set VITE_ASSISTANT_API_URL – requests are then POSTed to
- * `${VITE_ASSISTANT_API_URL}/assistant/query` with a predefined `operation`.
- * No component needs to change.
+ * Database questions are mapped to the existing allowlisted read-only data
+ * operations. Other questions continue through the local library knowledge
+ * base. No user-supplied SQL is generated or executed.
  */
-import { getChatbotReply } from '../../group-d/chatbot/chatbotEngine';
-import { getAccessToken } from '../../integration/loris';
+import { executeChatbotDataQuery } from '../../group-d/chatbot/chatbotData';
+import { getChatbotReply, getDatabaseIntent } from '../../group-d/chatbot/chatbotEngine';
 import type { BotKind } from '../../types/chat';
 
-/** Predefined query operations the backend is expected to implement. */
-export type AssistantOperation =
-  /** Free-text question answered from library documentation. */
-  | 'faq_lookup'
-  /** A suggested-topic chip was selected (maps to a curated answer). */
-  | 'suggested_topic';
+export type AssistantOperation = 'faq_lookup' | 'suggested_topic';
 
 export interface AssistantRequest {
   operation: AssistantOperation;
   query: string;
-  /** Stable id for the browser session so the server can correlate turns. */
   sessionId: string;
 }
 
 export interface AssistantResponse {
   text: string;
-  /** Knowledge-base topic id, or null when nothing matched. */
   matchedTopic: string | null;
   botKind: Exclude<BotKind, 'welcome'>;
 }
 
-const API_BASE = (import.meta.env.VITE_ASSISTANT_API_URL as string | undefined)?.replace(/\/$/, '');
-const MOCK_LATENCY_MS = 700;
+const MOCK_LATENCY_MS = 250;
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     const id = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => { clearTimeout(id); reject(new DOMException('Aborted', 'AbortError')); });
+    if (signal?.aborted) {
+      clearTimeout(id);
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    signal?.addEventListener('abort', () => {
+      clearTimeout(id);
+      reject(new DOMException('Aborted', 'AbortError'));
+    }, { once: true });
   });
 
-async function mockAssistant(req: AssistantRequest, signal?: AbortSignal): Promise<AssistantResponse> {
-  await sleep(MOCK_LATENCY_MS, signal);
-  const reply = getChatbotReply(req.query);
-  return { text: reply.text, matchedTopic: reply.matchedTopic, botKind: reply.matchedTopic ? 'matched' : 'handoff' };
+function response(text: string, matchedTopic: string | null): AssistantResponse {
+  return { text, matchedTopic, botKind: matchedTopic ? 'matched' : 'handoff' };
 }
 
-async function httpAssistant(base: string, req: AssistantRequest, signal?: AbortSignal): Promise<AssistantResponse> {
-  const token = await getAccessToken();
-  const res = await fetch(`${base}/assistant/query`, {
-    method: 'POST',
-    signal,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify(req),
-  });
-  if (!res.ok) throw new Error(`Assistant request failed (${res.status})`);
-  return (await res.json()) as AssistantResponse;
+/**
+ * Local assistant path: route recognised database intents to the real Supabase
+ * read-only query service; route help questions to the existing knowledge base.
+ */
+async function localAssistant(req: AssistantRequest, signal?: AbortSignal): Promise<AssistantResponse> {
+  await sleep(MOCK_LATENCY_MS, signal);
+
+  const intent = getDatabaseIntent(req.query);
+  if (intent) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return response(
+        'That question needs live LORIS data. Please reconnect to the internet and try again. I can still answer general help questions while offline.',
+        'database-offline',
+      );
+    }
+
+    const text = await executeChatbotDataQuery(intent);
+    return response(text, `database-${intent.type}`);
+  }
+
+  const reply = getChatbotReply(req.query);
+  return response(reply.text, reply.matchedTopic);
 }
 
 export function askAssistant(req: AssistantRequest, signal?: AbortSignal): Promise<AssistantResponse> {
-  return API_BASE ? httpAssistant(API_BASE, req, signal) : mockAssistant(req, signal);
+  return localAssistant(req, signal);
 }

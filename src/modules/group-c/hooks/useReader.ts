@@ -38,14 +38,6 @@ export interface NewHighlight {
   text: string;
 }
 
-/**
- * Manages all Reader state and actions.
- *
- * Reading progress is:
- * - Prepared whenever the user changes pages.
- * - Saved automatically after a short delay.
- * - Flushed when the Reader is closed or the component unmounts.
- */
 export function useReader(materialId: string, startPage?: number) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -60,32 +52,25 @@ export function useReader(materialId: string, startPage?: number) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
 
-  const startRef = useRef(startPage);
   const timer = useRef<number | null>(null);
   const pending = useRef<SavedProgress | null>(null);
 
-  /**
-   * Saves pending reading progress.
-   *
-   * Errors are logged so we can identify problems with Supabase,
-   * authentication, database permissions, or the save operation.
-   */
+  // Prevents older requests from updating a newer Reader session.
+  const requestId = useRef(0);
+
+  // Prevents delayed progress restoration from overriding user navigation.
+  const userNavigated = useRef(false);
+
   const flush = useCallback(() => {
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
     }
 
-    if (!pending.current) {
-      return;
-    }
+    if (!pending.current) return;
 
     const progressToSave = pending.current;
-
-    // Clear the pending value before starting the request.
     pending.current = null;
-
-    console.log("Attempting to save reading progress:", progressToSave);
 
     void readingProgressService
       .save(progressToSave)
@@ -95,7 +80,6 @@ export function useReader(materialId: string, startPage?: number) {
       .catch((saveError: unknown) => {
         console.error("Failed to save reading progress:", saveError);
 
-        // Restore the failed progress if no newer progress is waiting.
         if (!pending.current) {
           pending.current = progressToSave;
         }
@@ -103,69 +87,112 @@ export function useReader(materialId: string, startPage?: number) {
   }, []);
 
   /**
-   * Loads the reader document and the user's saved information.
+   * Loads the document first.
+   * Supporting user data is loaded independently in the background.
    */
   const load = useCallback(async () => {
-    startRef.current = startPage;
+    const currentRequest = ++requestId.current;
+
+    userNavigated.current = false;
 
     setError("");
     setStatus("loading");
+
+    setBookmarks([]);
+    setNotes([]);
+    setHighlights([]);
 
     try {
       if (!materialId.trim()) {
         throw new Error("A valid material ID is required.");
       }
 
+      // First priority: load the actual reading document.
       const loaded = await getReaderDocument(materialId);
+
+      if (currentRequest !== requestId.current) return;
 
       if (!loaded.doc.pages.length) {
         throw new Error("This material does not contain any readable pages.");
       }
 
-      const [savedBookmarks, savedNotes, savedHighlights, progress] =
-        await Promise.all([
-          bookmarksService.list(materialId).catch((e) => {
-            console.error("Could not load bookmarks:", e);
-            return [];
-          }),
-
-          notesService.list(materialId).catch((e) => {
-            console.error("Could not load notes:", e);
-            return [];
-          }),
-
-          highlightsService.list(materialId).catch((e) => {
-            console.error("Could not load highlights:", e);
-            return [];
-          }),
-
-          readingProgressService.get(materialId).catch((e) => {
-            console.error("Could not load reading progress:", e);
-            return null;
-          }),
-        ]);
-
+      // Display the document immediately without waiting for supporting data.
       setDoc(loaded.doc);
       setSource(loaded.source);
 
-      setBookmarks(savedBookmarks);
-      setNotes(savedNotes);
-      setHighlights(savedHighlights);
+      const initialPage = clamp(startPage ?? 1, 1, loaded.doc.pages.length);
 
-      const initialPage = startRef.current ?? progress?.page ?? 1;
-
-      setPage(clamp(initialPage, 1, loaded.doc.pages.length));
-
+      setPage(initialPage);
       setStatus("ready");
 
-      console.log("Reader loaded successfully:", {
+      console.log("Reader document opened:", {
         materialId,
         title: loaded.doc.title,
         totalPages: loaded.doc.pages.length,
-        savedPage: progress?.page ?? null,
         source: loaded.source,
       });
+
+      // Load bookmarks independently in the background.
+      void bookmarksService
+        .list(materialId)
+        .then((savedBookmarks) => {
+          if (currentRequest === requestId.current) {
+            setBookmarks(savedBookmarks);
+          }
+        })
+        .catch((e) => {
+          console.error("Could not load bookmarks:", e);
+        });
+
+      // Load notes independently in the background.
+      void notesService
+        .list(materialId)
+        .then((savedNotes) => {
+          if (currentRequest === requestId.current) {
+            setNotes(savedNotes);
+          }
+        })
+        .catch((e) => {
+          console.error("Could not load notes:", e);
+        });
+
+      // Load highlights independently in the background.
+      void highlightsService
+        .list(materialId)
+        .then((savedHighlights) => {
+          if (currentRequest === requestId.current) {
+            setHighlights(savedHighlights);
+          }
+        })
+        .catch((e) => {
+          console.error("Could not load highlights:", e);
+        });
+
+      // Restore reading progress in the background.
+      void readingProgressService
+        .get(materialId)
+        .then((progress) => {
+          if (
+            currentRequest !== requestId.current ||
+            !progress ||
+            startPage !== undefined ||
+            userNavigated.current
+          ) {
+            return;
+          }
+
+          const restoredPage = clamp(progress.page, 1, loaded.doc.pages.length);
+
+          setPage(restoredPage);
+
+          console.log("Previous reading progress restored:", restoredPage);
+        })
+        .catch((e) => {
+          console.error("Could not load reading progress:", e);
+        });
     } catch (e) {
+      if (currentRequest !== requestId.current) return;
+
       console.error("Reader loading failed:", e);
 
       setError(
@@ -176,14 +203,13 @@ export function useReader(materialId: string, startPage?: number) {
     }
   }, [materialId, startPage]);
 
-  /**
-   * Load the document when the material changes.
-   * Flush pending progress when leaving the Reader.
-   */
   useEffect(() => {
     void load();
 
     return () => {
+      // Invalidate background requests when leaving or changing materials.
+      requestId.current += 1;
+
       flush();
     };
   }, [load, flush]);
@@ -194,11 +220,11 @@ export function useReader(materialId: string, startPage?: number) {
   const goTo = useCallback(
     (next: number) => {
       if (!doc) {
-        console.warn(
-          "Cannot change page because the Reader document is not loaded.",
-        );
+        console.warn("Cannot change page because the document is not loaded.");
         return;
       }
+
+      userNavigated.current = true;
 
       const nextPage = clamp(Math.round(next) || 1, 1, doc.pages.length);
 
@@ -215,14 +241,10 @@ export function useReader(materialId: string, startPage?: number) {
 
       pending.current = progress;
 
-      console.log("Reading progress prepared:", progress);
-
-      // Reset the previous timer.
       if (timer.current !== null) {
         window.clearTimeout(timer.current);
       }
 
-      // Save after the user has stopped changing pages for 700ms.
       timer.current = window.setTimeout(() => {
         flush();
       }, 700);
@@ -234,9 +256,6 @@ export function useReader(materialId: string, startPage?: number) {
 
   const now = () => new Date().toISOString();
 
-  /**
-   * Adds or removes a bookmark on the current page.
-   */
   const toggleBookmark = useCallback(async (): Promise<ActionResult> => {
     const existing = bookmarks.find((b) => b.page === page);
 
@@ -270,9 +289,6 @@ export function useReader(materialId: string, startPage?: number) {
     }
   }, [bookmarks, page, materialId, title]);
 
-  /**
-   * Removes a bookmark.
-   */
   const removeBookmark = useCallback(
     async (id: string): Promise<ActionResult> => {
       try {
@@ -290,9 +306,6 @@ export function useReader(materialId: string, startPage?: number) {
     [],
   );
 
-  /**
-   * Creates a new note or updates an existing note.
-   */
   const saveNote = useCallback(
     async (
       text: string,
@@ -344,9 +357,6 @@ export function useReader(materialId: string, startPage?: number) {
     [materialId, title],
   );
 
-  /**
-   * Deletes a note.
-   */
   const removeNote = useCallback(async (id: string): Promise<ActionResult> => {
     try {
       await notesService.remove(id);
@@ -361,9 +371,6 @@ export function useReader(materialId: string, startPage?: number) {
     }
   }, []);
 
-  /**
-   * Creates a highlight.
-   */
   const addHighlight = useCallback(
     async (h: NewHighlight, color: HighlightColor): Promise<ActionResult> => {
       try {
@@ -390,9 +397,6 @@ export function useReader(materialId: string, startPage?: number) {
     [materialId, title],
   );
 
-  /**
-   * Removes a highlight.
-   */
   const removeHighlight = useCallback(
     async (id: string): Promise<ActionResult> => {
       try {

@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import type { ClipboardEvent, DragEvent, MouseEvent } from "react";
 
 import type { Highlight, ReaderPage } from "../../types/reader.types";
 import type { Preferences } from "../../services/preferences.service";
@@ -13,7 +14,6 @@ export interface PageTextProps {
   chapterTitle?: string;
   highlights: Highlight[];
   fontScale: number;
-  /** Reading preferences from Settings. */
   prefs: Preferences;
   onSelect: (selection: TextSelectionInfo | null) => void;
 }
@@ -23,7 +23,6 @@ interface TextSegment {
   highlight?: Highlight;
 }
 
-/** Splits paragraph text into normal and highlighted segments. */
 function split(text: string, highlights: Highlight[]): TextSegment[] {
   const output: TextSegment[] = [];
   let cursor = 0;
@@ -43,9 +42,7 @@ function split(text: string, highlights: Highlight[]): TextSegment[] {
     }
 
     if (highlight.start > cursor) {
-      output.push({
-        text: text.slice(cursor, highlight.start),
-      });
+      output.push({ text: text.slice(cursor, highlight.start) });
     }
 
     output.push({
@@ -57,15 +54,145 @@ function split(text: string, highlights: Highlight[]): TextSegment[] {
   }
 
   if (cursor < text.length) {
-    output.push({
-      text: text.slice(cursor),
-    });
+    output.push({ text: text.slice(cursor) });
   }
 
   return output;
 }
 
-/** One page of text with highlights and text-selection support. */
+/**
+ * Finds the paragraph even when the browser selection boundary
+ * is positioned directly on the paragraph element.
+ */
+function getParagraphElement(node: Node): HTMLElement | null {
+  if (node.nodeType === Node.ELEMENT_NODE) {
+    return (node as Element).closest<HTMLElement>("[data-paragraph]");
+  }
+
+  return node.parentElement?.closest<HTMLElement>("[data-paragraph]") ?? null;
+}
+
+/**
+ * Calculates a selection boundary's character position
+ * relative to the beginning of its paragraph.
+ */
+function getTextOffset(
+  paragraph: HTMLElement,
+  container: Node,
+  offset: number,
+): number {
+  const range = document.createRange();
+
+  range.setStart(paragraph, 0);
+  range.setEnd(container, offset);
+
+  return range.toString().length;
+}
+
+/**
+ * Checks whether a character is sentence-ending punctuation.
+ */
+function isSentencePunctuation(character: string): boolean {
+  return (
+    character === "." ||
+    character === "!" ||
+    character === "?" ||
+    character === "…"
+  );
+}
+
+/**
+ * Characters that can appear immediately after sentence punctuation.
+ * For example: "Hello!" or 'Hello!'
+ */
+function isClosingCharacter(character: string): boolean {
+  return (
+    character === '"' ||
+    character === "'" ||
+    character === "”" ||
+    character === "’" ||
+    character === ")" ||
+    character === "]" ||
+    character === "}"
+  );
+}
+
+/**
+ * Determines whether punctuation marks the end of a sentence.
+ *
+ * Punctuation followed by whitespace or the end of the paragraph
+ * is treated as a sentence boundary.
+ */
+function isSentenceBoundary(text: string, index: number): boolean {
+  if (!isSentencePunctuation(text[index])) {
+    return false;
+  }
+
+  let nextIndex = index + 1;
+
+  while (nextIndex < text.length && isClosingCharacter(text[nextIndex])) {
+    nextIndex++;
+  }
+
+  return nextIndex === text.length || /\s/.test(text[nextIndex]);
+}
+
+/**
+ * Expands the user's selection to include every complete sentence
+ * touched by the selection.
+ *
+ * The returned positions remain relative to the original paragraph,
+ * so existing highlight storage continues to work.
+ */
+function expandToFullSentences(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+): { start: number; end: number } {
+  let start = 0;
+  let end = text.length;
+
+  // Find the beginning of the sentence containing the selection.
+  for (let index = 0; index < selectionStart; index++) {
+    if (isSentenceBoundary(text, index)) {
+      let nextIndex = index + 1;
+
+      while (nextIndex < text.length && isClosingCharacter(text[nextIndex])) {
+        nextIndex++;
+      }
+
+      if (nextIndex <= selectionStart) {
+        while (nextIndex < text.length && /\s/.test(text[nextIndex])) {
+          nextIndex++;
+        }
+
+        start = nextIndex;
+      }
+    }
+  }
+
+  // Find the end of the sentence containing the selection.
+  for (let index = selectionStart; index < text.length; index++) {
+    if (isSentenceBoundary(text, index)) {
+      let sentenceEnd = index + 1;
+
+      while (
+        sentenceEnd < text.length &&
+        isClosingCharacter(text[sentenceEnd])
+      ) {
+        sentenceEnd++;
+      }
+
+      if (sentenceEnd >= selectionEnd) {
+        end = sentenceEnd;
+        break;
+      }
+    }
+  }
+
+  return { start, end };
+}
+
 export function PageText({
   page,
   chapterTitle,
@@ -84,20 +211,11 @@ export function PageText({
 
     const range = selection.getRangeAt(0);
 
-    const startElement =
-      range.startContainer.parentElement?.closest<HTMLElement>(
-        "[data-paragraph]",
-      );
+    const startElement = getParagraphElement(range.startContainer);
+    const endElement = getParagraphElement(range.endContainer);
 
-    const endElement =
-      range.endContainer.parentElement?.closest<HTMLElement>(
-        "[data-paragraph]",
-      );
-
-    const selectedText = selection.toString();
-
-    // Only support selections within a single paragraph.
-    if (!startElement || startElement !== endElement || !selectedText.trim()) {
+    // Annotations are stored within one paragraph.
+    if (!startElement || !endElement || startElement !== endElement) {
       onSelect(null);
       return;
     }
@@ -111,25 +229,52 @@ export function PageText({
 
     const paragraphText = page.paragraphs[paragraphIndex];
 
-    if (typeof paragraphText !== "string") {
+    if (typeof paragraphText !== "string" || !paragraphText.length) {
       onSelect(null);
       return;
     }
 
-    const beforeRange = document.createRange();
+    let rawStart: number;
+    let rawEnd: number;
 
     try {
-      beforeRange.selectNodeContents(startElement);
-      beforeRange.setEnd(range.startContainer, range.startOffset);
+      rawStart = getTextOffset(
+        startElement,
+        range.startContainer,
+        range.startOffset,
+      );
+
+      rawEnd = getTextOffset(startElement, range.endContainer, range.endOffset);
     } catch {
       onSelect(null);
       return;
     }
 
-    const start = beforeRange.toString().length;
-    const end = start + selectedText.length;
+    // Validate the original browser selection.
+    if (
+      !Number.isInteger(rawStart) ||
+      !Number.isInteger(rawEnd) ||
+      rawStart < 0 ||
+      rawEnd > paragraphText.length ||
+      rawEnd <= rawStart
+    ) {
+      onSelect(null);
+      return;
+    }
 
-    if (start < 0 || end > paragraphText.length || end <= start) {
+    const exactSelectedText = paragraphText.slice(rawStart, rawEnd);
+
+    if (!exactSelectedText.trim()) {
+      onSelect(null);
+      return;
+    }
+
+    // Expand the selection to complete sentences.
+    const expanded = expandToFullSentences(paragraphText, rawStart, rawEnd);
+
+    const selectedText = paragraphText.slice(expanded.start, expanded.end);
+
+    if (!selectedText.trim()) {
       onSelect(null);
       return;
     }
@@ -139,49 +284,27 @@ export function PageText({
     onSelect({
       page: page.number,
       paragraph: paragraphIndex,
-      start,
-      end,
+      start: expanded.start,
+      end: expanded.end,
       text: selectedText,
       x: rect.left + rect.width / 2,
       y: rect.top,
     });
   }, [page, onSelect]);
 
-  /**
-   * Prevent copying and cutting text from the reading area.
-   * Text selection remains enabled for highlighting and notes.
-   */
-  const preventCopyOrCut = useCallback(
-    (event: React.ClipboardEvent<HTMLElement>) => {
-      event.preventDefault();
-    },
-    [],
-  );
+  const preventCopyOrCut = useCallback((event: ClipboardEvent<HTMLElement>) => {
+    event.preventDefault();
+  }, []);
 
-  /**
-   * Prevent pasting into the reading area.
-   */
-  const preventPaste = useCallback(
-    (event: React.ClipboardEvent<HTMLElement>) => {
-      event.preventDefault();
-    },
-    [],
-  );
+  const preventPaste = useCallback((event: ClipboardEvent<HTMLElement>) => {
+    event.preventDefault();
+  }, []);
 
-  /**
-   * Disable the browser context menu inside the reading area.
-   */
-  const preventContextMenu = useCallback(
-    (event: React.MouseEvent<HTMLElement>) => {
-      event.preventDefault();
-    },
-    [],
-  );
+  const preventContextMenu = useCallback((event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+  }, []);
 
-  /**
-   * Prevent dragging text out of the reader.
-   */
-  const preventDrag = useCallback((event: React.DragEvent<HTMLElement>) => {
+  const preventDrag = useCallback((event: DragEvent<HTMLElement>) => {
     event.preventDefault();
   }, []);
 

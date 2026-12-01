@@ -723,7 +723,7 @@ app.post(
       if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId)) {
         return res.status(400).json({ error: 'A valid requestId is required.' });
       }
-      const rows = await supabaseRest(`organisation_requests?${new URLSearchParams({ select: 'id,organisation_name,email,status', id: `eq.${requestId}`, limit: '1' })}`);
+      const rows = await supabaseRest(`organisation_requests?${new URLSearchParams({ select: 'id,organisation_name,email,status,review_notes', id: `eq.${requestId}`, limit: '1' })}`);
       const request = rows && rows[0];
       if (!request) return res.status(404).json({ error: 'Organisation request not found.' });
       if (request.status !== 'approved' && request.status !== 'rejected') {
@@ -737,9 +737,11 @@ app.post(
       const approved = request.status === 'approved';
       const loginUrl = APP_URL ? `${APP_URL}/organisation/login` : '';
       const subject = approved ? `Your LORIS organisation "${request.organisation_name}" has been approved` : `Update on your LORIS organisation registration`;
+      const rejectionReason = String(request.review_notes || '').trim();
+      const safeReason = escapeHtml(rejectionReason).replace(/\r?\n/g, '<br>');
       const html = approved
         ? `<p>Good news: your organisation registration for <strong>${name}</strong> has been approved.</p><p>You can now log in and access LORIS as an organisation administrator.</p>${loginUrl ? `<p><a href="${loginUrl}">Log in to LORIS</a></p>` : ''}`
-        : `<p>Thank you for registering <strong>${name}</strong> with LORIS. After review, we were unable to approve this registration.</p><p>If you think this is a mistake, please contact LORIS support.</p>`;
+        : `<p>Thank you for registering <strong>${name}</strong> with LORIS. After review, we were unable to approve this registration.</p>${rejectionReason ? `<p><strong>Reason for rejection:</strong></p><p>${safeReason}</p>` : ''}<p>If you think this is a mistake, please contact LORIS support.</p>`;
 
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -757,6 +759,106 @@ app.post(
     }
   },
 );
+
+
+// Platform Manager request history and applicant follow-up workflow.
+async function requirePlatformManagerRequest(req, res) {
+  const profile = await getProfile(req.authUser.id);
+  if (!profile || profile.platform_role !== 'platform_manager') {
+    res.status(403).json({ error: 'Only platform managers can access organisation requests.' });
+    return false;
+  }
+  return true;
+}
+
+app.get('/api/platform/dashboard', rateLimit({ limit: 60, keyPrefix: 'platform-dashboard' }), requiredServerConfig, authenticate, async (req, res) => {
+  try {
+    if (!(await requirePlatformManagerRequest(req, res))) return;
+    const allRequests = await supabaseRest(`organisation_requests?${new URLSearchParams({ select: '*', order: 'created_at.desc', limit: '1000' })}`) || [];
+    const followups = await supabaseRest(`organisation_request_followups?${new URLSearchParams({ select: 'id,request_id,question,response,asked_at,responded_at', order: 'asked_at.asc', limit: '5000' })}`).catch(() => []) || [];
+    const byRequest = new Map();
+    for (const item of followups) {
+      if (!byRequest.has(item.request_id)) byRequest.set(item.request_id, []);
+      byRequest.get(item.request_id).push({ id: item.id, question: item.question, response: item.response, asked_at: item.asked_at, responded_at: item.responded_at });
+    }
+    const enriched = allRequests.map((request) => ({ ...request, followups: byRequest.get(request.id) || [] }));
+    const offset = Math.max(0, Math.min(5000, Number.parseInt(String(req.query.requestsOffset || '0'), 10) || 0));
+    const requests = enriched.slice(offset, offset + 25);
+    const pendingTotal = allRequests.filter((r) => r.status === 'pending').length;
+    res.json({ organisations: [], organisationTotal: 0, requests, requestTotal: allRequests.length, pendingTotal });
+  } catch (error) {
+    console.error('Platform dashboard request history failed:', error.message);
+    res.status(503).json({ error: 'Unable to load organisation request history.' });
+  }
+});
+
+app.post('/api/notifications/organisation-details-request', rateLimit({ limit: 10, keyPrefix: 'org-details-email' }), requiredServerConfig, authenticate, async (req, res) => {
+  try {
+    if (!(await requirePlatformManagerRequest(req, res))) return;
+    const requestId = req.body?.requestId;
+    const rawMessage = req.body?.message;
+    if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId)) return res.status(400).json({ error: 'A valid requestId is required.' });
+    if (typeof rawMessage !== 'string' || !rawMessage.trim() || rawMessage.length > 3000) return res.status(400).json({ error: 'Please provide a message of at most 3000 characters.' });
+    const rows = await supabaseRest(`organisation_requests?${new URLSearchParams({ select: 'id,organisation_name,email,status', id: `eq.${requestId}`, limit: '1' })}`);
+    const request = rows?.[0];
+    if (!request) return res.status(404).json({ error: 'Organisation request not found.' });
+    if (request.status !== 'pending') return res.status(409).json({ error: 'More information can only be requested for a pending registration.' });
+    if (!APP_URL) return res.status(503).json({ error: 'APP_URL must be configured before applicant replies can be collected.' });
+    if (!RESEND_API_KEY || !EMAIL_FROM) return res.status(202).json({ sent: false, reason: 'Email is not configured on the server (RESEND_API_KEY and EMAIL_FROM).' });
+
+    const responseToken = crypto.randomBytes(32).toString('base64url');
+    const responseTokenHash = crypto.createHash('sha256').update(responseToken).digest('hex');
+    const tokenExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const messageText = rawMessage.trim();
+    await supabaseRest('organisation_request_followups', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ request_id: requestId, question: messageText, response: null, response_token_hash: responseTokenHash, token_expires_at: tokenExpiresAt, asked_at: new Date().toISOString(), responded_at: null }) });
+    const safeName = escapeHtml(String(request.organisation_name || 'your organisation'));
+    const safeMessage = escapeHtml(messageText).replace(/\r?\n/g, '<br>');
+    const responseUrl = `${APP_URL}/organisation-request-response?token=${encodeURIComponent(responseToken)}`;
+    const html = `<p>Hello,</p><p>We are reviewing the registration request for <strong>${safeName}</strong> and need some additional information:</p><p>${safeMessage}</p><p>This secure response link expires in 30 days and can be used once.</p><p><a href="${responseUrl}">Respond to the registration question</a></p><p>Regards,<br>LORIS Platform Team</p>`;
+    const email = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: EMAIL_FROM, to: [request.email], subject: 'More information needed for your LORIS registration', html }) });
+    if (!email.ok) {
+      await supabaseRest(`organisation_request_followups?response_token_hash=eq.${responseTokenHash}`, { method: 'DELETE' }).catch(() => {});
+      return res.status(502).json({ sent: false, reason: 'The email provider rejected the message.' });
+    }
+    res.json({ sent: true });
+  } catch (error) {
+    console.error('Additional-information request failed:', error.message);
+    res.status(503).json({ sent: false, reason: 'Unable to send the additional-information request.' });
+  }
+});
+
+app.get('/api/organisation-request-followup', rateLimit({ limit: 20, keyPrefix: 'org-followup-read' }), async (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  if (!/^[A-Za-z0-9_-]{40,100}$/.test(token)) return res.status(400).json({ error: 'This reply link is invalid.' });
+  try {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const rows = await supabaseRest(`organisation_request_followups?${new URLSearchParams({ select: 'request_id,question,token_expires_at,response_token_hash', response_token_hash: `eq.${tokenHash}`, limit: '1' })}`);
+    const followup = rows?.[0];
+    if (!followup || !followup.response_token_hash || Date.parse(followup.token_expires_at) <= Date.now()) return res.status(410).json({ error: 'This reply link has expired or has already been used.' });
+    const requests = await supabaseRest(`organisation_requests?${new URLSearchParams({ select: 'status', id: `eq.${followup.request_id}`, limit: '1' })}`);
+    if (!requests?.[0] || requests[0].status !== 'pending') return res.status(410).json({ error: 'This registration request is no longer awaiting a response.' });
+    res.json({ question: followup.question });
+  } catch (error) {
+    console.error('Applicant follow-up lookup failed:', error.message);
+    res.status(503).json({ error: 'Unable to load this reply form right now.' });
+  }
+});
+
+app.post('/api/organisation-request-followup', rateLimit({ limit: 8, keyPrefix: 'org-followup-reply' }), async (req, res) => {
+  const token = typeof req.body?.token === 'string' ? req.body.token : '';
+  const response = typeof req.body?.response === 'string' ? req.body.response.trim() : '';
+  if (!/^[A-Za-z0-9_-]{40,100}$/.test(token)) return res.status(400).json({ error: 'This reply link is invalid.' });
+  if (!response || response.length > 3000) return res.status(400).json({ error: 'Please provide a response of at most 3000 characters.' });
+  try {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const result = await supabaseRest('rpc/loris_submit_organisation_request_response', { method: 'POST', body: JSON.stringify({ p_token_hash: tokenHash, p_response: response }) });
+    if (result !== true) return res.status(410).json({ error: 'This reply link has expired, has already been used, or the request is no longer pending.' });
+    res.json({ submitted: true });
+  } catch (error) {
+    console.error('Applicant follow-up submission failed:', error.message);
+    res.status(503).json({ error: 'Unable to save your response right now.' });
+  }
+});
 
 app.use((error, _req, res, _next) => {
   if (error instanceof multer.MulterError) {

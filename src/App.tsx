@@ -27,7 +27,8 @@ import OfflineViewer from './pages/user/OfflineViewer';
 import ComponentShowcase from './pages/dev/ComponentShowcase';
 import PlatformDashboard from './pages/platform/PlatformDashboard';
 import PlatformOrganisations from './pages/platform/PlatformOrganisations';
-import OrganisationRequests from './pages/platform/OrganisationRequests';
+import OrganisationRequestReview from './pages/platform/OrganisationRequestReview';
+import OrganisationRequestResponse from './pages/public/OrganisationRequestResponse';
 import { OrganisationRegistration } from './modules/nathan/pages/public/OrganisationRegistration';
 
 export default function App() {
@@ -42,6 +43,7 @@ export default function App() {
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/reset-password" element={<ResetPassword />} />
     <Route path="/organisation-registration" element={<OrganisationRegistration />} />
+    <Route path="/organisation-request-response" element={<OrganisationRequestResponse />} />
     <Route path="/login" element={<PublicOnly><AccountTypeSelect mode="login" /></PublicOnly>} />
     <Route path="/register" element={<PublicOnly><AccountTypeSelect mode="register" /></PublicOnly>} />
 
@@ -69,7 +71,7 @@ export default function App() {
       <Route path="/platform" element={<RequireRole role="platform_manager"><PlatformDashboard /></RequireRole>} />
       <Route path="/platform/dashboard" element={<RequireRole role="platform_manager"><PlatformDashboard /></RequireRole>} />
       <Route path="/platform/organisations" element={<RequireRole role="platform_manager"><PlatformOrganisations /></RequireRole>} />
-      <Route path="/platform/requests" element={<RequireRole role="platform_manager"><OrganisationRequests /></RequireRole>} />
+      <Route path="/platform/requests" element={<RequireRole role="platform_manager"><OrganisationRequestReview /></RequireRole>} />
       <Route path="/showcase" element={<ComponentShowcase />} />
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
