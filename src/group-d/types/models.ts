@@ -28,6 +28,53 @@ export interface OfflineMaterialRecord {
   fileBlob: Blob;
 }
 
+  export interface MaterialLocation {
+  page?: number;
+  chapter?: string;
+  epubCfi?: string;
+}
+
+export interface OfflineBookmark {
+  id: string;
+  materialId: MaterialId;
+  ownerUserId: string;
+  location: MaterialLocation;
+  label?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OfflineNote {
+  id: string;
+  materialId: MaterialId;
+  ownerUserId: string;
+  location: MaterialLocation;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OfflineHighlight {
+  id: string;
+  materialId: MaterialId;
+  ownerUserId: string;
+  location: MaterialLocation;
+  selectedText: string;
+  color?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OfflineReadingProgress {
+  materialId: MaterialId;
+  ownerUserId: string;
+  location: MaterialLocation;
+  percentage?: number;
+  updatedAt: string;
+} 
+
+
+
 export type SyncEntity = "bookmark" | "note" | "highlight" | "reading-progress";
 
 export interface SyncOperation {

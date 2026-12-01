@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { OfflineMaterialMetadata } from '../group-d/types/models';
+import type {
+  OfflineMaterialMetadata,
+  OfflineReadingProgress,
+} from '../group-d/types/models';
 import { useNetworkStatus } from '../group-d/hooks/useNetworkStatus';
 import {
   getOfflineMaterial,
@@ -7,6 +10,12 @@ import {
   listOfflineMaterials,
   removeOfflineMaterial,
 } from '../group-d/offline/offlineMaterials';
+
+import {
+  getOfflineReadingProgress,
+  saveOfflineReadingProgress,
+} from '../group-d/offline/offlineReadingProgress';
+
 import { getAllSyncOperations } from '../group-d/offline/indexedDB';
 import { syncPendingChanges } from '../group-d/offline/sync';
 import { isReaderConnected, lorisApi, openInReader, ReaderNotConnectedError } from '../integration/loris';
@@ -119,13 +128,35 @@ export function useOfflineLibrary() {
 
   /** Checks offline-access expiry, then hands the stored file to Group C's reader. */
   const open = useCallback(async (id: string) => {
-    const record = await getOfflineMaterial(id); // throws if offline access has expired
-    if (!record) throw new Error('This material is no longer stored on this device.');
-    if (!isReaderConnected()) {
-      throw new ReaderNotConnectedError('Access verified, but the LORIS reader (Group C) is not connected yet, so the file cannot be opened.');
-    }
-    openInReader({ metadata: record.metadata, objectUrl: URL.createObjectURL(record.fileBlob) });
-  }, []);
+  const record = await getOfflineMaterial(id);
+  if (!record) throw new Error('This material is no longer stored on this device.');
+
+  if (!isReaderConnected()) {
+    throw new ReaderNotConnectedError('Access verified, but the LORIS reader (Group C) is not connected yet, so the file cannot be opened.');
+  }
+
+  const ownerUserId = record.metadata.ownerUserId;
+  const materialId = record.metadata.id;
+
+  const initialProgress = await getOfflineReadingProgress(ownerUserId, materialId);
+
+  openInReader({
+    metadata: record.metadata,
+    objectUrl: URL.createObjectURL(record.fileBlob),
+    initialProgress,
+    onProgressChange: async (progress) => {
+      const updated: OfflineReadingProgress = {
+        ownerUserId,
+        materialId,
+        location: progress.location,
+        percentage: progress.percentage,
+        updatedAt: new Date().toISOString(),
+      };
+
+      await saveOfflineReadingProgress(updated);
+    },
+  });
+}, []);
 
   const readyCount = useMemo(() => items.filter((m) => isAccessValid(m)).length, [items]);
   const healthPercent = items.length ? Math.round((readyCount / items.length) * 100) : 100;

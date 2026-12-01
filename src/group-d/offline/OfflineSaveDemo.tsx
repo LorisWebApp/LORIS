@@ -5,7 +5,8 @@ import {
   getOfflineMaterial,
   removeOfflineMaterial,
 } from "./offlineMaterials";
-import { buildSamplePdfBlob } from "./samplePdf";
+
+import { buildSamplePdfBlob } from "./offlinePdfDemo"; 
 
 const DEMO_ID = "group-d-offline-sample-pdf";
 

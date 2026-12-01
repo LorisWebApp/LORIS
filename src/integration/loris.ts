@@ -3,7 +3,10 @@
  * Everything another group owns is isolated here so it can be swapped later.
  */
 import { createLorisApiAdapter } from '../group-d/offline/apiAdapter';
-import type { OfflineMaterialMetadata } from '../group-d/types/models';
+import type {
+  OfflineMaterialMetadata,
+  OfflineReadingProgress,
+} from '../group-d/types/models';
 
 /* ---------- Group A: authentication (not yet connected) ---------- */
 export interface CurrentUser {
@@ -46,9 +49,14 @@ export const lorisApi = createLorisApiAdapter({ getAccessToken });
 /* ---------- Group C: reader ---------- */
 export interface ReaderRequest {
   metadata: OfflineMaterialMetadata;
-  /** Object URL for the stored blob. The reader must revoke it when finished. */
   objectUrl: string;
+  initialProgress?: OfflineReadingProgress;
+  onProgressChange?: (
+    progress: Pick<OfflineReadingProgress, "location" | "percentage">
+  ) => void | Promise<void>;
 }
+
+
 export type ReaderOpener = (request: ReaderRequest) => void;
 
 let readerOpener: ReaderOpener | null = null;

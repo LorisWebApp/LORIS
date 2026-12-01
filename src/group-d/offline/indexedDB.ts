@@ -1,9 +1,20 @@
-import type { OfflineMaterialRecord, SyncOperation } from "../types/models";
+import type {
+  OfflineBookmark,
+  OfflineHighlight,
+  OfflineMaterialRecord,
+  OfflineNote,
+  OfflineReadingProgress,
+  SyncOperation,
+} from "../types/models";
 
 const DB_NAME = "loris-offline";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const MATERIALS_STORE = "materials";
 const SYNC_STORE = "sync-queue";
+const BOOKMARKS_STORE = "bookmarks";
+const NOTES_STORE = "notes";
+const HIGHLIGHTS_STORE = "highlights";
+const PROGRESS_STORE = "reading-progress";
 
 let databasePromise: Promise<IDBDatabase> | undefined;
 
@@ -45,6 +56,33 @@ export function openLorisDatabase(): Promise<IDBDatabase> {
           queue.createIndex("createdAt", "createdAt");
           queue.createIndex("status", "status");
         }
+          if (!db.objectStoreNames.contains(BOOKMARKS_STORE)) {
+          const bookmarks = db.createObjectStore(BOOKMARKS_STORE, { keyPath: "id" });
+          bookmarks.createIndex("ownerUserId", "ownerUserId");
+          bookmarks.createIndex("materialId", "materialId");
+        }
+
+        if (!db.objectStoreNames.contains(NOTES_STORE)) {
+          const notes = db.createObjectStore(NOTES_STORE, { keyPath: "id" });
+          notes.createIndex("ownerUserId", "ownerUserId");
+          notes.createIndex("materialId", "materialId");
+        }
+
+        if (!db.objectStoreNames.contains(HIGHLIGHTS_STORE)) {
+          const highlights = db.createObjectStore(HIGHLIGHTS_STORE, { keyPath: "id" });
+          highlights.createIndex("ownerUserId", "ownerUserId");
+          highlights.createIndex("materialId", "materialId");
+        }
+
+        if (!db.objectStoreNames.contains(PROGRESS_STORE)) {
+          const progress = db.createObjectStore(PROGRESS_STORE, {
+            keyPath: ["ownerUserId", "materialId"],
+          });
+          progress.createIndex("ownerUserId", "ownerUserId");
+        }
+
+
+
       };
 
       request.onsuccess = () => resolve(request.result);
@@ -133,11 +171,120 @@ export async function deleteSyncOperation(operationId: string): Promise<void> {
   await transactionDone(tx);
 }
 
+  export async function saveBookmark(bookmark: OfflineBookmark): Promise<void> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(BOOKMARKS_STORE, "readwrite");
+  tx.objectStore(BOOKMARKS_STORE).put(bookmark);
+  await transactionDone(tx);
+}
+
+export async function getBookmarks(
+  ownerUserId: string,
+  materialId: string
+): Promise<OfflineBookmark[]> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(BOOKMARKS_STORE, "readonly");
+  const result = await requestToPromise<OfflineBookmark[]>(
+    tx.objectStore(BOOKMARKS_STORE).index("ownerUserId").getAll(ownerUserId)
+  );
+  await transactionDone(tx);
+  return result.filter((bookmark) => bookmark.materialId === materialId);
+}
+
+export async function deleteBookmark(id: string): Promise<void> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(BOOKMARKS_STORE, "readwrite");
+  tx.objectStore(BOOKMARKS_STORE).delete(id);
+  await transactionDone(tx);
+}
+export async function saveNote(note: OfflineNote): Promise<void> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(NOTES_STORE, "readwrite");
+  tx.objectStore(NOTES_STORE).put(note);
+  await transactionDone(tx);
+}
+
+export async function getNotes(
+  ownerUserId: string,
+  materialId: string
+): Promise<OfflineNote[]> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(NOTES_STORE, "readonly");
+  const result = await requestToPromise<OfflineNote[]>(
+    tx.objectStore(NOTES_STORE).index("ownerUserId").getAll(ownerUserId)
+  );
+  await transactionDone(tx);
+  return result.filter((note) => note.materialId === materialId);
+}
+
+export async function deleteNote(id: string): Promise<void> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(NOTES_STORE, "readwrite");
+  tx.objectStore(NOTES_STORE).delete(id);
+  await transactionDone(tx);
+}
+export async function saveHighlight(highlight: OfflineHighlight): Promise<void> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(HIGHLIGHTS_STORE, "readwrite");
+  tx.objectStore(HIGHLIGHTS_STORE).put(highlight);
+  await transactionDone(tx);
+}
+
+export async function getHighlights(
+  ownerUserId: string,
+  materialId: string
+): Promise<OfflineHighlight[]> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(HIGHLIGHTS_STORE, "readonly");
+  const result = await requestToPromise<OfflineHighlight[]>(
+    tx.objectStore(HIGHLIGHTS_STORE).index("ownerUserId").getAll(ownerUserId)
+  );
+  await transactionDone(tx);
+  return result.filter((highlight) => highlight.materialId === materialId);
+}
+
+export async function deleteHighlight(id: string): Promise<void> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(HIGHLIGHTS_STORE, "readwrite");
+  tx.objectStore(HIGHLIGHTS_STORE).delete(id);
+  await transactionDone(tx);
+}
+export async function saveReadingProgress(progress: OfflineReadingProgress): Promise<void> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(PROGRESS_STORE, "readwrite");
+  tx.objectStore(PROGRESS_STORE).put(progress);
+  await transactionDone(tx);
+}
+
+export async function getReadingProgress(
+  ownerUserId: string,
+  materialId: string
+): Promise<OfflineReadingProgress | undefined> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(PROGRESS_STORE, "readonly");
+  const result = await requestToPromise<OfflineReadingProgress | undefined>(
+    tx.objectStore(PROGRESS_STORE).get([ownerUserId, materialId])
+  );
+  await transactionDone(tx);
+  return result;
+}
+
+export async function deleteReadingProgress(
+  ownerUserId: string,
+  materialId: string
+): Promise<void> {
+  const db = await openLorisDatabase();
+  const tx = db.transaction(PROGRESS_STORE, "readwrite");
+  tx.objectStore(PROGRESS_STORE).delete([ownerUserId, materialId]);
+  await transactionDone(tx);
+}
+
 export async function clearUserData(ownerUserId: string): Promise<void> {
   const [materials, operations] = await Promise.all([
-    getAllMaterials(),
-    getPendingSyncOperations(),
-  ]);
+  getAllMaterials(),
+  getAllSyncOperations(),
+]);
+  
 
   const db = await openLorisDatabase();
   const tx = db.transaction([MATERIALS_STORE, SYNC_STORE], "readwrite");

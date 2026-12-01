@@ -1,6 +1,13 @@
-import type { SyncEntity, SyncOperation, SyncResponse } from "../types/models";
+
+import type {
+  SyncEntity,
+  SyncOperation,
+  SyncResponse,
+} from "../types/models";
+
 import {
   deleteSyncOperation,
+  getAllSyncOperations,
   getPendingSyncOperations,
   putSyncOperation,
   updateSyncOperation,
@@ -17,12 +24,52 @@ export interface SyncSender {
   (operations: SyncOperation[]): Promise<SyncResponse>;
 }
 
-export async function queueOfflineChange(input: QueueChangeInput): Promise<string> {
-  const operationId = crypto.randomUUID();
+export async function queueOfflineChange(
+  input: QueueChangeInput
+): Promise<string> {
   const now = new Date().toISOString();
+  const ownerUserId = input.payload.ownerUserId;
+  const recordId = input.payload.id;
+
+  const operations = await getAllSyncOperations();
+
+  const existing = operations.find((operation) => {
+    if (
+      operation.status !== "pending" ||
+      operation.entity !== input.entity ||
+      operation.materialId !== input.materialId ||
+      operation.payload.ownerUserId !== ownerUserId
+    ) {
+      return false;
+    }
+
+    if (input.entity === "reading-progress") {
+      return true;
+    }
+
+    return (
+      typeof recordId === "string" &&
+      operation.payload.id === recordId
+    );
+  });
+
+  if (existing) {
+    const updatedOperation: SyncOperation = {
+      ...existing,
+      action: input.action,
+      payload: input.payload,
+      clientUpdatedAt: now,
+      attempts: 0,
+      status: "pending",
+      lastError: undefined,
+    };
+
+    await updateSyncOperation(updatedOperation);
+    return existing.operationId;
+  }
 
   const operation: SyncOperation = {
-    operationId,
+    operationId: crypto.randomUUID(),
     entity: input.entity,
     action: input.action,
     materialId: input.materialId,
@@ -34,15 +81,22 @@ export async function queueOfflineChange(input: QueueChangeInput): Promise<strin
   };
 
   await putSyncOperation(operation);
-  return operationId;
+  return operation.operationId;
 }
 
 export async function syncPendingChanges(
   sender: SyncSender,
   batchSize = 25
-): Promise<{ synced: number; conflicts: number; forbidden: number; failed: number }> {
+): Promise<{
+  synced: number;
+  conflicts: number;
+  forbidden: number;
+  failed: number;
+}> {
   if (!navigator.onLine) {
-    throw new Error("LORIS is offline. Pending changes will sync when connectivity returns.");
+    throw new Error(
+      "LORIS is offline. Pending changes will sync when connectivity returns."
+    );
   }
 
   const pending = await getPendingSyncOperations();
@@ -53,6 +107,7 @@ export async function syncPendingChanges(
   }
 
   let response: SyncResponse;
+
   try {
     response = await sender(batch);
   } catch (error) {
@@ -60,25 +115,44 @@ export async function syncPendingChanges(
       await updateSyncOperation({
         ...operation,
         attempts: operation.attempts + 1,
-        lastError: error instanceof Error ? error.message : "Unknown sync error",
+        lastError:
+          error instanceof Error
+            ? error.message
+            : "Unknown sync error",
       });
     }
+
     throw error;
   }
 
-  const counts = { synced: 0, conflicts: 0, forbidden: 0, failed: 0 };
-  const resultsById = new Map(response.results.map((result) => [result.operationId, result]));
+  const counts = {
+    synced: 0,
+    conflicts: 0,
+    forbidden: 0,
+    failed: 0,
+  };
+
+  const resultsById = new Map(
+    response.results.map((result) => [
+      result.operationId,
+      result,
+    ])
+  );
 
   for (const operation of batch) {
     const result = resultsById.get(operation.operationId);
 
     if (!result || result.status === "failed") {
       counts.failed += 1;
+
       await updateSyncOperation({
         ...operation,
         attempts: operation.attempts + 1,
-        lastError: result?.message ?? "The server did not return a result for this operation.",
+        lastError:
+          result?.message ??
+          "The server did not return a result for this operation.",
       });
+
       continue;
     }
 
@@ -87,22 +161,36 @@ export async function syncPendingChanges(
       await deleteSyncOperation(operation.operationId);
     } else if (result.status === "conflict") {
       counts.conflicts += 1;
+
       await updateSyncOperation({
         ...operation,
         status: "failed",
         attempts: operation.attempts + 1,
-        lastError: result.message ?? "A sync conflict requires resolution.",
+        lastError:
+          result.message ??
+          "A sync conflict requires resolution.",
       });
     } else if (result.status === "forbidden") {
       counts.forbidden += 1;
+
       await updateSyncOperation({
         ...operation,
         status: "failed",
         attempts: operation.attempts + 1,
-        lastError: result.message ?? "The server denied this change.",
+        lastError:
+          result.message ??
+          "The server denied this change.",
       });
     }
   }
 
   return counts;
 }
+
+
+    
+  
+  
+
+  
+    
