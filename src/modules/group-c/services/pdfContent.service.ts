@@ -179,7 +179,8 @@ export async function getPdfReaderDocument(
     assignChapters(all);
     const build = (list: ReaderPage[]): ReaderDocument => ({ id: materialId, title, author, format: "PDF", chapters, pages: list });
 
-    if (placeholders.length && options.onUpdate) {
+    const onUpdate = options.onUpdate;
+    if (placeholders.length && onUpdate) {
       keepAlive = true;
       void (async () => {
         try {
@@ -192,7 +193,7 @@ export async function getPdfReaderDocument(
               const rest = all.slice(loaded.length).map((p) => ({ ...p }));
               const snapshot = [...loaded, ...rest];
               assignChapters(snapshot);
-              options.onUpdate(build(snapshot));
+              onUpdate(build(snapshot));
             }
           }
         } catch (error) {
