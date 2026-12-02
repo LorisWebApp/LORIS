@@ -1,6 +1,5 @@
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import LandingPage from './modules/group-a/pages/LandingPage';
-import AccountTypeSelect from './modules/group-a/pages/AccountTypeSelect';
 import Login from './modules/group-a/pages/auth/Login';
 import Register from './modules/group-a/pages/auth/Register';
 import ForgotPassword from './modules/group-a/pages/auth/ForgotPassword';
@@ -43,16 +42,18 @@ export default function App() {
   <OfflineSyncBridge />
   <Routes>
     <Route path="/" element={<LandingPage />} />
-    <Route path="/personal/login" element={<PublicOnly portal="personal"><Login /></PublicOnly>} />
-    <Route path="/organisation/login" element={<PublicOnly portal="organisation"><Login /></PublicOnly>} />
-    <Route path="/platform/login" element={<PublicOnly portal="platform"><Login /></PublicOnly>} />
-    <Route path="/personal/register" element={<PublicOnly><Register /></PublicOnly>} />
+    {/* One login and one registration form for everyone; the backend decides the role and landing area. */}
+    <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
+    <Route path="/register" element={<PublicOnly><Register /></PublicOnly>} />
+    {/* Old per-role links (emails, bookmarks, Supabase redirects) keep working. */}
+    <Route path="/personal/login" element={<Navigate to="/login" replace />} />
+    <Route path="/organisation/login" element={<Navigate to="/login" replace />} />
+    <Route path="/platform/login" element={<Navigate to="/login" replace />} />
+    <Route path="/personal/register" element={<Navigate to="/register" replace />} />
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/reset-password" element={<ResetPassword />} />
     <Route path="/organisation-registration" element={<OrganisationRegistration />} />
     <Route path="/organisation-request-response" element={<OrganisationRequestResponse />} />
-    <Route path="/login" element={<PublicOnly><AccountTypeSelect mode="login" /></PublicOnly>} />
-    <Route path="/register" element={<PublicOnly><AccountTypeSelect mode="register" /></PublicOnly>} />
 
     <Route element={<GlobalLayout />}>
       <Route path="/dashboard" element={<RequireRole role="end_user"><OfflineActionsProvider><Dashboard /></OfflineActionsProvider></RequireRole>} />

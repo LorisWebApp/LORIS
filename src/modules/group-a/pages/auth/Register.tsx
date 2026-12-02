@@ -90,11 +90,11 @@ function Register() {
 
       <div className="mb-8 text-center">
         <h2 className="text-3xl font-semibold text-deep">
-          Create Your Personal Account
+          Create Your Account
         </h2>
 
         <p className="mt-2 text-base text-muted">
-          Join LORIS and access your personal library account.
+          Join LORIS to discover materials, save favourites and build your own library.
         </p>
       </div>
 
@@ -165,10 +165,17 @@ function Register() {
       <p className="mt-7 text-center text-base text-muted">
         Already have an account?{' '}
         <Link
-          to="/personal/login"
+          to="/login"
           className="font-semibold text-brand-text hover:underline"
         >
           Login
+        </Link>
+      </p>
+
+      <p className="mt-3 text-center text-sm text-muted">
+        Setting up a library for an organisation?{' '}
+        <Link to="/organisation-registration" className="font-semibold text-brand-text hover:underline">
+          Apply for an organisation account
         </Link>
       </p>
     </AuthLayout>
