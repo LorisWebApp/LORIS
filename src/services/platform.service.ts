@@ -1,6 +1,9 @@
 import { supabase } from './supabase';
+import { toHttps } from '../lib/secureUrl';
 
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api').replace(/\/$/, '');
+// VITE_API_BASE_URL is the server origin; every Express route lives under /api.
+const rawBase = toHttps(((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').trim().replace(/\/+$/, ''));
+const API_BASE = !rawBase ? '/api' : /\/api$/.test(rawBase) ? rawBase : `${rawBase}/api`;
 
 export interface PlatformDashboardData {
   organisations: Array<Record<string, unknown> & { id: number }>;
@@ -36,11 +39,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
+  // The Express API authenticates with a Bearer token, not cookies, so no
+  // credentials mode is needed (and 'include' would require
+  // Access-Control-Allow-Credentials, which this server does not send).
+  const { data: session } = await supabase.auth.getSession();
+  const token = session.session?.access_token;
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
   const payload = await response.json().catch(() => ({})) as { error?: string; reason?: string };
   if (!response.ok) throw new Error(payload.error || payload.reason || 'Platform request failed.');
   return payload as T;
