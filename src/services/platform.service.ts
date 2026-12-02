@@ -35,19 +35,35 @@ export interface PlatformDashboardData {
   pendingTotal: number;
 }
 
+async function accessToken(forceRefresh = false): Promise<string | null> {
+  if (forceRefresh) {
+    const { data } = await supabase.auth.refreshSession();
+    return data.session?.access_token ?? null;
+  }
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  if (init.body !== undefined) headers.set('Content-Type', 'application/json');
-  // The Express API authenticates with a Bearer token, not cookies, so no
-  // credentials mode is needed (and 'include' would require
+  // The Express API authenticates with a Supabase Bearer token, not cookies, so
+  // no credentials mode is used ('include' would require
   // Access-Control-Allow-Credentials, which this server does not send).
-  const { data: session } = await supabase.auth.getSession();
-  const token = session.session?.access_token;
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const send = async (token: string | null) => {
+    const headers = new Headers(init.headers);
+    headers.set('Accept', 'application/json');
+    if (init.body !== undefined) headers.set('Content-Type', 'application/json');
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return fetch(`${API_BASE}${path}`, { ...init, headers });
+  };
+
+  let response = await send(await accessToken());
+  // An expired access token is the usual cause of a 401: refresh once and retry.
+  if (response.status === 401) response = await send(await accessToken(true));
+
   const payload = await response.json().catch(() => ({})) as { error?: string; reason?: string };
-  if (!response.ok) throw new Error(payload.error || payload.reason || 'Platform request failed.');
+  if (!response.ok) {
+    throw new Error(payload.error || payload.reason || `Platform request failed (${response.status}).`);
+  }
   return payload as T;
 }
 
