@@ -232,7 +232,7 @@ const upload = multer({
     parts: 6,
   },
   fileFilter: (_req, file, callback) => {
-    const allowedExtensions = ['.pdf', '.epub', '.mp3', '.mp4', '.jpg', '.jpeg', '.png'];
+    const allowedExtensions = ['.pdf', '.docx', '.pptx', '.epub', '.mp3', '.mp4', '.jpg', '.jpeg', '.png'];
     const extension = require('node:path').extname(file.originalname || '').toLowerCase();
     if (!allowedExtensions.includes(extension)) return callback(new Error('Unsupported file extension.'));
     callback(null, true);
