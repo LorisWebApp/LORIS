@@ -1,10 +1,26 @@
-import { chatbotKnowledgeBase, fallbackAnswer } from "./knowledgeBase";
+import {
+  chatbotKnowledgeBase,
+  fallbackAnswer,
+  noContextAnswer,
+  notHelpfulAnswer,
+  type ChatbotKnowledgeItem,
+} from "./knowledgeBase";
 import type { ChatbotDataIntent } from "./chatbotData";
+import { STOP_WORDS, contentTokens, editDistance, parseQuery, phraseTokens, type ParsedQuery } from "./textUtils";
+
+export interface ChatbotContext {
+  /** Topic id of the assistant's previous answer, used to resolve follow-up questions. */
+  lastTopic?: string | null;
+}
 
 export interface ChatbotReply {
   text: string;
   matchedTopic: string | null;
   automated: true;
+  /** Clickable follow-up questions ("Did you mean…?" / related topics). */
+  suggestions?: string[];
+  /** True for greetings, thanks and similar replies that don't need a helpfulness prompt. */
+  smalltalk?: boolean;
 }
 
 function normalise(value: string): string {
@@ -18,12 +34,36 @@ function hasAny(query: string, patterns: RegExp[]): boolean {
   return patterns.some((pattern) => pattern.test(query));
 }
 
+/** Words the database-intent patterns look for; used to repair typos like "bokmarks" or "favourties". */
+const DATABASE_WORDS = [
+  "bookmarks", "bookmarked", "notes", "highlights", "highlighted", "passages", "favourites", "favorites", "favourite",
+  "progress", "reading", "currently", "downloads", "downloaded", "offline", "categories", "category", "materials",
+  "resources", "catalogue", "catalog", "retrieve", "browse", "available", "saved", "wrote",
+];
+const DATABASE_WORD_SET = new Set(DATABASE_WORDS);
+
+/** Replaces near-miss spellings of database vocabulary so the regex intents still fire. */
+function correctSurface(message: string): string {
+  return message.split(/(\s+)/).map((part) => {
+    const word = part.toLowerCase().replace(/[^\p{L}]/gu, "");
+    if (word.length < 5 || DATABASE_WORD_SET.has(word) || STOP_WORDS.has(word)) return part;
+    const max = word.length >= 8 ? 2 : 1;
+    let best: string | null = null;
+    let bestDistance = max + 1;
+    for (const candidate of DATABASE_WORDS) {
+      const distance = editDistance(word, candidate, max);
+      if (distance < bestDistance) { best = candidate; bestDistance = distance; }
+    }
+    return best ?? part;
+  }).join("");
+}
+
 /**
  * Maps common natural-language variations to the fixed, read-only operations
  * supported by chatbotData.ts. General "how do I..." help questions remain FAQs.
  */
 export function getDatabaseIntent(message: string): ChatbotDataIntent | null {
-  const query = normalise(message);
+  const query = normalise(correctSurface(message));
   if (!query) return null;
 
   // Bookmarks and saved-for-later items.
@@ -116,21 +156,178 @@ export function getDatabaseIntent(message: string): ChatbotDataIntent | null {
   return null;
 }
 
-export function getChatbotReply(message: string): ChatbotReply {
-  const query = normalise(message);
-  if (!query) return { text: "Please type a question so I can try to help.", matchedTopic: null, automated: true };
+// ───────────────────────────── Knowledge-base matching ─────────────────────────────
 
-  const matches = chatbotKnowledgeBase
-    .map((item) => {
-      const score = item.keywords.reduce((total, keyword) => {
-        const normalisedKeyword = normalise(keyword);
-        return total + (query.includes(normalisedKeyword) ? normalisedKeyword.split(" ").length : 0);
-      }, 0);
-      return { item, score };
+interface KeywordEntry {
+  /** Canonical content tokens that must all appear (any order). */
+  content: string[];
+  /** Full canonical phrase, used when contiguous matching is required. */
+  full: string[];
+  /** Short stop-word phrases ("how are you") must match as an exact run of words. */
+  contiguous: boolean;
+}
+
+interface IndexedItem {
+  item: ChatbotKnowledgeItem;
+  entries: KeywordEntry[];
+  followUps: { answer: string; entries: KeywordEntry[] }[];
+  vocabulary: Set<string>;
+}
+
+function buildEntry(phrase: string): KeywordEntry | null {
+  const full = phraseTokens(phrase);
+  const content = contentTokens(phrase);
+  if (!full.length) return null;
+  const hasStopWord = full.length !== content.length;
+  return { content, full, contiguous: content.length === 0 || (content.length === 1 && hasStopWord) };
+}
+
+const INDEX: IndexedItem[] = chatbotKnowledgeBase.map((item) => {
+  const entries = item.keywords.map(buildEntry).filter((e): e is KeywordEntry => e !== null);
+  const followUps = (item.followUps ?? []).map((f) => ({
+    answer: f.answer,
+    entries: f.keywords.map(buildEntry).filter((e): e is KeywordEntry => e !== null),
+  }));
+  const vocabulary = new Set<string>();
+  for (const entry of entries) entry.content.forEach((t) => vocabulary.add(t));
+  for (const followUp of followUps) for (const entry of followUp.entries) entry.content.forEach((t) => vocabulary.add(t));
+  if (item.question) contentTokens(item.question).forEach((t) => vocabulary.add(t));
+  return { item, entries, followUps, vocabulary };
+});
+
+const BY_ID = new Map(INDEX.map((entry) => [entry.item.id, entry]));
+
+/** Every word the assistant knows; unknown user words are corrected towards these. */
+const VOCABULARY: ReadonlySet<string> = new Set(INDEX.flatMap((entry) => [...entry.vocabulary]));
+
+function containsRun(haystack: string[], needle: string[]): boolean {
+  if (!needle.length || needle.length > haystack.length) return false;
+  for (let i = 0; i <= haystack.length - needle.length; i += 1) {
+    if (needle.every((token, j) => haystack[i + j] === token)) return true;
+  }
+  return false;
+}
+
+/** Returns a match weight (0 = no match) for one keyword entry against the parsed query. */
+function matchEntry(entry: KeywordEntry, query: ParsedQuery): number {
+  if (entry.contiguous) {
+    // Only trust bare stop-word phrases in short messages ("how are you"), not inside long questions.
+    if (query.allTokens.length > entry.full.length + 3) return 0;
+    return containsRun(query.allTokens, entry.full) ? Math.max(1.5, entry.full.length * 0.7) : 0;
+  }
+  const present = new Set(query.tokens);
+  if (!entry.content.every((token) => present.has(token))) return 0;
+  const adjacent = entry.content.length > 1 && containsRun(query.tokens, entry.content);
+  return entry.content.length + (adjacent ? 0.5 : 0);
+}
+
+interface ScoredItem { indexed: IndexedItem; score: number }
+
+function scoreItems(query: ParsedQuery): ScoredItem[] {
+  const scored: ScoredItem[] = [];
+  for (const indexed of INDEX) {
+    const weights = indexed.entries.map((entry) => matchEntry(entry, query)).filter((w) => w > 0);
+    if (!weights.length) continue;
+    const best = Math.max(...weights);
+    // Extra corroborating phrases nudge the score, and priority only breaks ties.
+    const score = best + 0.3 * (weights.length - 1) + (indexed.item.priority ?? 0) / 1000;
+    scored.push({ indexed, score });
+  }
+  return scored.sort((a, b) => b.score - a.score);
+}
+
+const CONTINUATION = /\b(more|details?|elaborate|explain|clarify|expand|go on|dont understand|do not understand|confused|not clear|unclear|what do you mean|say that again|again)\b/;
+const PRONOUNS = new Set(["it", "that", "this", "those", "them", "one", "also", "too", "then", "else", "instead"]);
+const NEGATIVE = /^(no|nope|nah|not really|no thanks?|that did not help|did not help|not helpful|that was not helpful|wrong|that is wrong)$/;
+
+function suggestionFor(id: string): string | null {
+  return BY_ID.get(id)?.item.question ?? null;
+}
+
+const DEFAULT_SUGGESTION_IDS = ["find-material", "save-offline", "support"];
+
+/** Partial-overlap guesses for messages with no confident match. */
+function closestTopics(query: ParsedQuery, limit = 3): string[] {
+  const words = new Set(query.tokens);
+  if (!words.size) return [];
+  return INDEX
+    .filter(({ item }) => item.question && !item.smalltalk)
+    .map((indexed) => {
+      let overlap = 0;
+      for (const word of words) if (indexed.vocabulary.has(word)) overlap += 1;
+      return { id: indexed.item.id, overlap, priority: indexed.item.priority ?? 0 };
     })
-    .filter((match) => match.score > 0)
-    .sort((a, b) => b.score - a.score || (b.item.priority ?? 0) - (a.item.priority ?? 0));
+    .filter((candidate) => candidate.overlap > 0)
+    .sort((a, b) => b.overlap - a.overlap || b.priority - a.priority)
+    .slice(0, limit)
+    .map((candidate) => candidate.id);
+}
 
-  if (!matches.length) return { text: fallbackAnswer, matchedTopic: null, automated: true };
-  return { text: matches[0].item.answer, matchedTopic: matches[0].item.id, automated: true };
+function toSuggestions(ids: string[]): string[] {
+  return ids.map(suggestionFor).filter((q): q is string => Boolean(q));
+}
+
+export function getChatbotReply(message: string, context: ChatbotContext = {}): ChatbotReply {
+  const trimmed = message.trim();
+  if (!trimmed) return { text: "Please type a question so I can try to help.", matchedTopic: null, automated: true };
+
+  const query = parseQuery(trimmed, VOCABULARY);
+  if (NEGATIVE.test(query.text)) {
+    return { text: notHelpfulAnswer, matchedTopic: "smalltalk-negative", automated: true, smalltalk: true, suggestions: toSuggestions(DEFAULT_SUGGESTION_IDS) };
+  }
+
+  const matches = scoreItems(query);
+  const top = matches[0];
+  const confident = Boolean(top && top.score >= 1);
+  const last = context.lastTopic ? BY_ID.get(context.lastTopic) : undefined;
+  const lastIsSubstantive = Boolean(last && !last.item.smalltalk);
+
+  if (lastIsSubstantive && last) {
+    const wantsContinuation = CONTINUATION.test(query.text);
+    const hasPronoun = query.allTokens.some((t) => PRONOUNS.has(t));
+    const unrelated = confident && top.indexed.item.id !== last.item.id && top.score >= 2 && !hasPronoun;
+
+    // Context-aware follow-ups such as "what if it expired?" after an offline answer.
+    if (!unrelated) {
+      for (const followUp of last.followUps) {
+        if (followUp.entries.some((entry) => matchEntry(entry, query) > 0)) {
+          return { text: followUp.answer, matchedTopic: last.item.id, automated: true };
+        }
+      }
+    }
+    // "tell me more", "I don't understand": expand on the previous answer.
+    if (wantsContinuation && !unrelated) {
+      const text = last.item.more ?? `Let me put that another way. ${last.item.answer}`;
+      return { text, matchedTopic: last.item.id, automated: true };
+    }
+  } else if (CONTINUATION.test(query.text) && !(confident && top.score >= 2)) {
+    return { text: noContextAnswer, matchedTopic: null, automated: true, suggestions: toSuggestions(DEFAULT_SUGGESTION_IDS) };
+  }
+
+  if (!confident) {
+    const ids = closestTopics(query);
+    if (ids.length) {
+      return {
+        text: "I'm not sure I understood that exactly. Did you mean one of these? If not, try rephrasing, or open System Support for further assistance.",
+        matchedTopic: null,
+        automated: true,
+        suggestions: toSuggestions(ids),
+      };
+    }
+    return { text: fallbackAnswer, matchedTopic: null, automated: true, suggestions: toSuggestions(DEFAULT_SUGGESTION_IDS) };
+  }
+
+  // Offer the runner-up when two topics are nearly tied, since the user may have meant either.
+  const runnerUp = matches[1];
+  const related = runnerUp && !runnerUp.indexed.item.smalltalk && !top.indexed.item.smalltalk && top.score - runnerUp.score < 0.75
+    ? toSuggestions([runnerUp.indexed.item.id])
+    : [];
+
+  return {
+    text: top.indexed.item.answer,
+    matchedTopic: top.indexed.item.id,
+    automated: true,
+    smalltalk: top.indexed.item.smalltalk,
+    suggestions: related.length ? related : undefined,
+  };
 }

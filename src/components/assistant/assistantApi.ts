@@ -15,12 +15,16 @@ export interface AssistantRequest {
   operation: AssistantOperation;
   query: string;
   sessionId: string;
+  /** Topic id of the assistant's previous answer, so follow-ups like "tell me more" have context. */
+  lastTopic?: string | null;
 }
 
 export interface AssistantResponse {
   text: string;
   matchedTopic: string | null;
   botKind: Exclude<BotKind, 'welcome'>;
+  suggestions?: string[];
+  smalltalk?: boolean;
 }
 
 const MOCK_LATENCY_MS = 250;
@@ -39,8 +43,8 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     }, { once: true });
   });
 
-function response(text: string, matchedTopic: string | null): AssistantResponse {
-  return { text, matchedTopic, botKind: matchedTopic ? 'matched' : 'handoff' };
+function response(text: string, matchedTopic: string | null, extra: Pick<AssistantResponse, 'suggestions' | 'smalltalk'> = {}): AssistantResponse {
+  return { text, matchedTopic, botKind: matchedTopic ? 'matched' : 'handoff', ...extra };
 }
 
 /**
@@ -63,8 +67,8 @@ async function localAssistant(req: AssistantRequest, signal?: AbortSignal): Prom
     return response(text, `database-${intent.type}`);
   }
 
-  const reply = getChatbotReply(req.query);
-  return response(reply.text, reply.matchedTopic);
+  const reply = getChatbotReply(req.query, { lastTopic: req.lastTopic });
+  return response(reply.text, reply.matchedTopic, { suggestions: reply.suggestions, smalltalk: reply.smalltalk });
 }
 
 export function askAssistant(req: AssistantRequest, signal?: AbortSignal): Promise<AssistantResponse> {
