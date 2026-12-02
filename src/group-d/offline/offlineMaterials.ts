@@ -4,6 +4,7 @@ import type {
   OfflinePermission,
 } from "../types/models";
 import { deleteMaterial, getAllMaterials, getMaterial, putMaterial } from "./indexedDB";
+import { getOfflineUserId } from "./annotationStore";
 import { assertOfflineAccessAllowed, validatePermissionBeforeSave, type PermissionValidator } from "./permissions";
 
 export interface SaveOfflineMaterialInput {
@@ -68,6 +69,10 @@ export async function getOfflineMaterial(
   const record = await getMaterial(materialId);
   if (!record) return undefined;
 
+  // Another account signed in on this device must never open this user's downloads.
+  const userId = await getOfflineUserId();
+  if (!userId || record.metadata.ownerUserId !== userId) return undefined;
+
   assertOfflineAccessAllowed(
     {
       allowed: true,
@@ -81,11 +86,16 @@ export async function getOfflineMaterial(
 }
 
 export async function listOfflineMaterials(): Promise<OfflineMaterialMetadata[]> {
+  const userId = await getOfflineUserId();
+  if (!userId) return [];
   const records = await getAllMaterials();
-  return records.map((record) => record.metadata);
+  return records.filter((record) => record.metadata.ownerUserId === userId).map((record) => record.metadata);
 }
 
 export async function removeOfflineMaterial(materialId: string): Promise<void> {
+  const userId = await getOfflineUserId();
+  const record = await getMaterial(materialId);
+  if (record && (!userId || record.metadata.ownerUserId !== userId)) return;
   await deleteMaterial(materialId);
 }
 
@@ -95,7 +105,8 @@ export async function getOfflineStorageUsage(): Promise<{
   quotaBytes?: number;
   usageBytes?: number;
 }> {
-  const records = await getAllMaterials();
+  const userId = await getOfflineUserId();
+  const records = (await getAllMaterials()).filter((record) => !!userId && record.metadata.ownerUserId === userId);
   const usedBytes = records.reduce((total, record) => total + record.fileBlob.size, 0);
 
   let quotaBytes: number | undefined;

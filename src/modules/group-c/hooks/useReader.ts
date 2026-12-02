@@ -108,7 +108,13 @@ export function useReader(materialId: string, startPage?: number) {
       }
 
       // First priority: load the actual reading document.
-      const loaded = await getReaderDocument(materialId);
+      const loaded = await getReaderDocument(materialId, {
+        isCancelled: () => currentRequest !== requestId.current,
+        // Remaining PDF pages arrive in the background; replace the document without moving the reader.
+        onUpdate: (updated) => {
+          if (currentRequest === requestId.current) setDoc(updated);
+        },
+      });
 
       if (currentRequest !== requestId.current) return;
 

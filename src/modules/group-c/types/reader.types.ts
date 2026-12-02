@@ -16,6 +16,8 @@ export interface ReaderPage {
   number: number;
   chapterId: string;
   paragraphs: string[];
+  /** True while this page's text is still being extracted in the background (progressive PDF loading). */
+  loading?: boolean;
 }
 
 export interface ReaderChapter {
@@ -45,6 +47,8 @@ export interface Bookmark {
   page: number;
   label: string;
   createdAt: string;
+  /** Format-specific position (e.g. an EPUB CFI), stored in location_data.locator. */
+  locator?: Record<string, unknown>;
 }
 
 export type NewBookmark = Omit<Bookmark, "id" | "createdAt">;
@@ -63,6 +67,7 @@ export interface Note {
   quote?: string;
   createdAt: string;
   updatedAt: string;
+  locator?: Record<string, unknown>;
 }
 
 export type NewNote = Omit<Note, "id" | "createdAt" | "updatedAt">;
@@ -85,6 +90,11 @@ export interface Highlight {
   text: string;
   color: HighlightColor;
   createdAt: string;
+  /**
+   * Format-specific position: EPUB `{ cfiRange }`, or canvas PDF `{ pdf: { rects } }` where rects are
+   * fractions of the page (0-1) so they survive zoom changes.
+   */
+  locator?: Record<string, unknown>;
 }
 
 export type NewHighlight = Omit<Highlight, "id" | "createdAt">;

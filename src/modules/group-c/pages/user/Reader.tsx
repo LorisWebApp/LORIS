@@ -1,6 +1,7 @@
 import { ArrowLeft, PanelLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
+import { SyncStatusBadge } from "../../../../components/offline/OfflineSyncBridge";
 
 import { BookmarkButton } from "../../components/reader/BookmarkButton";
 import { ReaderFavouriteButton } from "../../components/reader/ReaderFavouriteButton";
@@ -234,6 +235,17 @@ function ReaderScreen() {
                 Try again
               </Button>
 
+              {/* Scanned PDFs have no text layer: offer the page-image viewer instead of pretending it works. */}
+              {/selectable text/i.test(reader.error) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  to={online ? `/material/${encodeURIComponent(materialId)}` : `/offline-viewer/${encodeURIComponent(materialId)}`}
+                >
+                  View pages
+                </Button>
+              )}
+
               <Button size="sm" variant="text" to={USER_ROUTES.favourites}>
                 Back to library
               </Button>
@@ -367,6 +379,7 @@ function ReaderScreen() {
             {doc.author} · {doc.format} ·{" "}
             {reader.source === "offline" ? "Saved on this device" : "Online"}
           </p>
+          <SyncStatusBadge className="text-white/75" />
         </div>
 
         <ReadingProgress

@@ -168,8 +168,9 @@ export async function getEpubReaderDocument(
   materialId: string,
   titleFallback = "Untitled book",
   authorFallback = "",
+  localBlob?: Blob,
 ): Promise<ReaderDocument> {
-  const file = await getEpubFile(materialId);
+  const file = localBlob ?? (await getEpubFile(materialId));
   const arrayBuffer = await file.arrayBuffer();
 
   const book = ePub(arrayBuffer);

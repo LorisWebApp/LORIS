@@ -82,8 +82,8 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Length, RateLimit-Remaining, Retry-After');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Organisation-Id');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, RateLimit-Remaining, Retry-After');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Organisation-Id, Range');
   }
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
@@ -520,7 +520,8 @@ app.post(
 // Authenticated file delivery. Works with private R2 buckets; public bucket URLs bypass this.
 app.get(
   '/api/materials/:id/file',
-  rateLimit({ limit: 60, keyPrefix: 'file' }),
+  // Higher limit than other routes: a PDF opened with Range requests fetches it in several chunks.
+  rateLimit({ limit: 300, keyPrefix: 'file' }),
   requiredServerConfig,
   authenticate,
   async (req, res) => {
@@ -529,9 +530,37 @@ app.get(
       if (!material || material.status !== 'published') return res.status(404).json({ error: 'Material not found.' });
       const object = resolveStoredObject(material.file_url);
       if (!object) return res.status(404).json({ error: 'The stored file could not be located.' });
-      const result = await r2.send(new GetObjectCommand({ Bucket: object.bucket, Key: object.key }));
+
+      // HTTP Range support (single byte range) so readers can open large PDFs without downloading the whole file.
+      let range;
+      const rangeHeader = req.headers.range;
+      if (typeof rangeHeader === 'string') {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (!m || (m[1] === '' && m[2] === '')) {
+          res.setHeader('Content-Range', 'bytes */*');
+          return res.status(416).json({ error: 'Invalid Range header.' });
+        }
+        range = rangeHeader.trim();
+      }
+
+      let result;
+      try {
+        result = await r2.send(new GetObjectCommand({ Bucket: object.bucket, Key: object.key, ...(range ? { Range: range } : {}) }));
+      } catch (error) {
+        if (range && (error.name === 'InvalidRange' || error.$metadata?.httpStatusCode === 416)) {
+          res.setHeader('Content-Range', 'bytes */*');
+          return res.status(416).json({ error: 'Requested range is not satisfiable.' });
+        }
+        throw error;
+      }
       res.setHeader('Content-Type', result.ContentType || material.file_type || 'application/octet-stream');
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (range && result.ContentRange) {
+        res.status(206);
+        res.setHeader('Content-Range', result.ContentRange);
+      }
       if (result.ContentLength != null) res.setHeader('Content-Length', String(result.ContentLength));
+      // Private, never stored by shared caches. Repeat access is served by the device's offline copy.
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('Content-Disposition', 'inline');
       res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -634,6 +663,9 @@ async function applySyncOperation(token, userId, op) {
   if (typeof op.materialId !== 'string' || !UUID_RE.test(op.materialId)) return { status: 'failed', message: 'A valid materialId is required.' };
   const payload = obj(op.payload) || {};
   const clientTime = Date.parse(op.clientUpdatedAt);
+  // "Keep my version" after a conflict: the client re-sends the change with force=true.
+  // The row is still scoped to the authenticated user and written with the user's own token (RLS applies).
+  const force = op.force === true;
   const rowId = typeof payload.id === 'string' && UUID_RE.test(payload.id) ? payload.id : deterministicUuid(`${userId}:${op.operationId}`);
 
   if (op.action === 'delete') {
@@ -652,7 +684,7 @@ async function applySyncOperation(token, userId, op) {
     if (!existing.ok) return { status: existing.status === 401 || existing.status === 403 ? 'forbidden' : 'failed', message: 'Could not read existing progress.' };
     const row = existing.body && existing.body[0];
     if (row) {
-      if (Number.isFinite(clientTime) && Date.parse(row.updated_at) > clientTime) return { status: 'conflict', message: 'Newer progress already exists on the server.' };
+      if (!force && Number.isFinite(clientTime) && Date.parse(row.updated_at) > clientTime) return { status: 'conflict', message: 'Newer progress already exists on the server.' };
       const r = await userRest(token, `${table}?id=eq.${row.id}&user_id=eq.${userId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(clean({ ...fields, updated_at: new Date().toISOString() })) });
       return r.ok ? { status: 'synced' } : { status: r.status === 403 ? 'forbidden' : 'failed', message: 'Progress update was rejected.' };
     }
@@ -662,7 +694,7 @@ async function applySyncOperation(token, userId, op) {
     const q = new URLSearchParams({ select: 'updated_at', id: `eq.${rowId}`, user_id: `eq.${userId}`, limit: '1' });
     const existing = await userRest(token, `${table}?${q.toString()}`);
     const row = existing.ok && existing.body && existing.body[0];
-    if (row && Number.isFinite(clientTime) && Date.parse(row.updated_at) > clientTime) return { status: 'conflict', message: 'The note was changed more recently on the server.' };
+    if (row && !force && Number.isFinite(clientTime) && Date.parse(row.updated_at) > clientTime) return { status: 'conflict', message: 'The note was changed more recently on the server.' };
     if (row) fields.updated_at = new Date().toISOString();
   }
 

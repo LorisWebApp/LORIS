@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "loris-app-";
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const APP_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}`;
 const FALLBACK_DOCUMENT = "/";
 
@@ -15,7 +15,7 @@ async function precacheAppShell() {
     const html = await response.clone().text();
     await cache.put(FALLBACK_DOCUMENT, response);
 
-    const assets = new Set(["/manifest.webmanifest", "/favicon.svg"]);
+    const assets = new Set(["/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png"]);
     for (const match of html.matchAll(ASSET_PATTERN)) assets.add(match[1]);
 
     await Promise.all(

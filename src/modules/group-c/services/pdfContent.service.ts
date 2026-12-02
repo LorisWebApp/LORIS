@@ -78,62 +78,137 @@ async function fetchPdf(materialId: string): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
+export interface PdfLoadOptions {
+  /** A device copy (Offline Library). When given, nothing is downloaded. */
+  blob?: Blob;
+  /** Called with an updated document as the remaining pages' text is extracted in the background. */
+  onUpdate?: (doc: ReaderDocument) => void;
+  /** Return true when a newer load has replaced this one, so background work stops. */
+  isCancelled?: () => boolean;
+}
+
+/** Pages extracted before the reader is shown (more are tried if the first ones are blank). */
+const INITIAL_PAGES = 3;
+const MAX_BLANK_PROBE_PAGES = 20;
+const UPDATE_EVERY_PAGES = 10;
+
+/**
+ * Opens the PDF. Online files are requested with HTTP Range (the server advertises Accept-Ranges), so
+ * only the parts pdf.js needs are transferred; if that fails the whole file is fetched as before.
+ */
+async function openPdf(materialId: string, blob?: Blob): Promise<pdfjs.PDFDocumentProxy> {
+  if (blob) return pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+
+  const token = await getAccessToken();
+  if (!token) throw new Error("Sign in to read this material.");
+  const base = toHttps(((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").trim().replace(/\/+$/, ""));
+  try {
+    return await pdfjs.getDocument({
+      url: `${base}/api/materials/${encodeURIComponent(materialId)}/file`,
+      httpHeaders: { Authorization: `Bearer ${token}` },
+      rangeChunkSize: 262144,
+      disableAutoFetch: true,
+    }).promise;
+  } catch {
+    return pdfjs.getDocument({ data: new Uint8Array(await fetchPdf(materialId)) }).promise;
+  }
+}
+
+async function extractPage(doc: pdfjs.PDFDocumentProxy, number: number): Promise<ReaderPage> {
+  const page = await doc.getPage(number);
+  const content = await page.getTextContent();
+  return { number, chapterId: "ch-1", paragraphs: itemsToParagraphs(content.items as Item[]) };
+}
+
 export async function getPdfReaderDocument(
   materialId: string,
   title = "Untitled document",
   author = "",
+  options: PdfLoadOptions = {},
 ): Promise<ReaderDocument> {
-  const doc = await pdfjs.getDocument({
-    data: new Uint8Array(await fetchPdf(materialId)),
-  }).promise;
+  const doc = await openPdf(materialId, options.blob);
+  let keepAlive = false;
   try {
+    const total = doc.numPages;
     const pages: ReaderPage[] = [];
-    for (let n = 1; n <= doc.numPages; n++) {
-      const page = await doc.getPage(n);
-      const content = await page.getTextContent();
-      pages.push({
-        number: n,
-        chapterId: "ch-1",
-        paragraphs: itemsToParagraphs(content.items as Item[]),
-      });
+    let next = 1;
+
+    // First pages only: the reader opens as soon as these are ready instead of waiting for the whole file.
+    const firstBatch = Math.min(total, INITIAL_PAGES);
+    while (next <= firstBatch) pages.push(await extractPage(doc, next++));
+    // A blank cover must not make a text PDF look like a scan: look further before giving up.
+    while (!pages.some((p) => p.paragraphs.length) && next <= Math.min(total, MAX_BLANK_PROBE_PAGES)) {
+      pages.push(await extractPage(doc, next++));
     }
-    if (!pages.some((p) => p.paragraphs.length))
+    if (!pages.some((p) => p.paragraphs.length) && next > total) {
       throw new Error(
-        "This PDF has no selectable text (it may be a scan), so it cannot be opened in the text reader. Use ΓÇ£View pagesΓÇ¥ on the material page instead.",
+        "This PDF has no selectable text (it may be a scan), so it cannot be opened in the text reader. Use “View pages” on the material page instead.",
       );
+    }
+
     const chapters: ReaderChapter[] = [];
     try {
       const outline = await doc.getOutline();
       for (const [i, o] of (outline ?? []).entries()) {
         let pageNo = 1;
         try {
-          const dest =
-            typeof o.dest === "string"
-              ? await doc.getDestination(o.dest)
-              : o.dest;
+          const dest = typeof o.dest === "string" ? await doc.getDestination(o.dest) : o.dest;
           if (dest) pageNo = (await doc.getPageIndex(dest[0])) + 1;
         } catch {
           /* keep page 1 */
         }
-        chapters.push({
-          id: `ch-${i + 1}`,
-          title: o.title || `Section ${i + 1}`,
-          page: pageNo,
-        });
+        chapters.push({ id: `ch-${i + 1}`, title: o.title || `Section ${i + 1}`, page: pageNo });
       }
     } catch {
       /* no outline */
     }
     if (!chapters.length) chapters.push({ id: "ch-1", title: title, page: 1 });
     chapters.sort((a, b) => a.page - b.page);
-    // Assign each page
-    // to the last chapter that starts on or before it.
-    for (const p of pages)
-      p.chapterId =
-        [...chapters].reverse().find((c) => c.page <= p.number)?.id ??
-        chapters[0].id;
-    return { id: materialId, title, author, format: "PDF", chapters, pages };
+
+    const assignChapters = (list: ReaderPage[]) => {
+      for (const p of list) {
+        p.chapterId = [...chapters].reverse().find((c) => c.page <= p.number)?.id ?? chapters[0].id;
+      }
+    };
+
+    // Remaining pages exist from the start (so page counts, progress and bookmarks are stable)
+    // and are marked as loading until their text has been extracted.
+    const placeholders: ReaderPage[] = [];
+    for (let n = next; n <= total; n++) placeholders.push({ number: n, chapterId: "ch-1", paragraphs: [], loading: true });
+    const all = [...pages, ...placeholders];
+    assignChapters(all);
+    const build = (list: ReaderPage[]): ReaderDocument => ({ id: materialId, title, author, format: "PDF", chapters, pages: list });
+
+    if (placeholders.length && options.onUpdate) {
+      keepAlive = true;
+      void (async () => {
+        try {
+          const loaded: ReaderPage[] = [...pages];
+          for (let n = next; n <= total; n++) {
+            if (options.isCancelled?.()) return;
+            const extracted = await extractPage(doc, n);
+            loaded.push(extracted);
+            if ((n - next + 1) % UPDATE_EVERY_PAGES === 0 || n === total) {
+              const rest = all.slice(loaded.length).map((p) => ({ ...p }));
+              const snapshot = [...loaded, ...rest];
+              assignChapters(snapshot);
+              options.onUpdate(build(snapshot));
+            }
+          }
+        } catch (error) {
+          console.error("Background PDF text extraction failed:", error);
+        } finally {
+          void doc.destroy();
+        }
+      })();
+      return build(all);
+    }
+
+    // No background callback: finish everything before returning (previous behaviour).
+    for (let n = next; n <= total; n++) pages.push(await extractPage(doc, n));
+    assignChapters(pages);
+    return build(pages);
   } finally {
-    void doc.destroy();
+    if (!keepAlive) void doc.destroy();
   }
 }

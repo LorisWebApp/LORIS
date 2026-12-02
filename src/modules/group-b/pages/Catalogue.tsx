@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { BookOpen, Search, PlayCircle, Headphones, Book, FileText, Video, X } from "lucide-react";
 import { supabase } from "../supabase";
 import { useAuth } from "../../group-a/contexts/AuthContext";
+import { MaterialCarousel } from "../../../components/catalogue/MaterialCarousel";
 import { FavouriteToggle } from "../../group-c/components/user/FavouriteToggle";
 import { listFavouriteIds, setFavourite } from "../../group-c/services/favourites.service";
 
@@ -17,6 +18,17 @@ export default function Catalogue() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [infoModal, setInfoModal] = useState<{ title: string; content: string } | null>(null);
   const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
+  const [categoryNames, setCategoryNames] = useState<Record<string, string>>({});
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+
+  // Category names for filter chips and cards (id -> name). Failure just means ids are not shown as names.
+  useEffect(() => {
+    let cancelled = false;
+    supabase.from('categories').select('id,name').then(({ data }) => {
+      if (!cancelled && data) setCategoryNames(Object.fromEntries(data.map((c: { id: string; name: string }) => [String(c.id), c.name])));
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const fetchMaterials = async () => {
@@ -53,14 +65,22 @@ export default function Catalogue() {
     window.setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const filtered = materials.filter(m => m.title.toLowerCase().includes(searchQuery.toLowerCase()));
+  // Search title, author and description (case-insensitive); optional category filter. Null fields are safe.
+  const needle = searchQuery.trim().toLowerCase();
+  const matchesSearch = (m: any) =>
+    !needle || [m.title, m.author, m.description].some((v) => typeof v === "string" && v.toLowerCase().includes(needle));
+  const filtered = materials.filter((m) => matchesSearch(m) && (categoryFilter === "all" || String(m.category_id ?? "") === categoryFilter));
+
+  const usedCategoryIds = Array.from(new Set(materials.map((m) => m.category_id).filter(Boolean).map(String)));
+
+  // Recommended: other materials in the categories of the user's favourites. Hidden when there are no favourites.
+  const favouriteCategories = new Set(materials.filter((m) => favouriteIds.has(String(m.id)) && m.category_id).map((m) => String(m.category_id)));
+  const recommended = user
+    ? materials.filter((m) => !favouriteIds.has(String(m.id)) && m.category_id && favouriteCategories.has(String(m.category_id))).slice(0, 12)
+    : [];
 
   // Get up to 5 suggestions based on what the user types
-  const suggestions = searchQuery.trim().length > 0 
-    ? materials
-        .filter(m => m.title.toLowerCase().includes(searchQuery.toLowerCase()))
-        .slice(0, 5)
-    : [];
+  const suggestions = needle ? materials.filter(matchesSearch).slice(0, 5) : [];
 
   return (
     <div className="flex flex-col min-h-screen bg-[#F8FAFC]">
@@ -80,7 +100,7 @@ export default function Catalogue() {
               <Search className="h-5 w-5 text-gray-400 ml-3" />
               <input 
                 type="text" 
-                placeholder="Search by title, author, or ISBN..." 
+                placeholder="Search by title or author..." 
                 className="flex-1 px-3 py-2 text-[#062B2E] outline-none text-sm bg-transparent" 
                 value={searchQuery} 
                 onChange={(e) => {
@@ -124,6 +144,31 @@ export default function Catalogue() {
       {/* MAIN FEED */}
       <main className="max-w-[1200px] mx-auto px-8 py-10 w-full flex-1 space-y-12">
         
+        {/* Filters */}
+        {usedCategoryIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by category">
+            {["all", ...usedCategoryIds].map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setCategoryFilter(id)}
+                aria-pressed={categoryFilter === id}
+                className={`rounded-full border px-4 py-1.5 text-sm transition ${categoryFilter === id ? "border-[#0A3D42] bg-[#0A3D42] text-white" : "border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-gray-50"}`}
+              >
+                {id === "all" ? "All categories" : categoryNames[id] ?? "Other"}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {recommended.length > 0 && !needle && categoryFilter === "all" && (
+          <MaterialCarousel
+            eyebrow="Based on your favourites"
+            title="Recommended for you"
+            items={recommended.map((m) => ({ id: String(m.id), title: m.title, author: m.author, image_url: m.image_url, category: categoryNames[String(m.category_id)] }))}
+          />
+        )}
+
         {/* SECTION 1: BOOKS */}
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">

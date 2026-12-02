@@ -33,6 +33,7 @@ const OFFLINE_SAFE_PREFIXES = [
   "/offline-library",
   "/offline-viewer",
   "/offline-reader",
+  "/user/reader",
 ];
 
 /** Renders the page, or an offline message when disconnected. */

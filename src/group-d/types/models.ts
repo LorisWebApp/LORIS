@@ -41,6 +41,50 @@ export interface SyncOperation {
   createdAt: string;
   status: "pending" | "failed";
   lastError?: string;
+  /**
+   * Supabase user id that created the change. The queue is shared by every account that
+   * signs in on this device, so a flush only ever sends operations owned by the signed-in user.
+   * The server still derives the user from the bearer token and ignores this value.
+   */
+  ownerUserId?: string;
+  /** Set by "keep my version" after a conflict so the server accepts the local change. */
+  force?: boolean;
+}
+
+export type AnnotationEntity = "bookmark" | "note" | "highlight";
+export type LocalSyncStatus = "pending" | "synced" | "failed";
+
+/** A bookmark, note or highlight stored on this device (IndexedDB), owned by one user. */
+export interface LocalAnnotationRecord {
+  /** Annotation UUID. Also the primary key of the server row, so replays never duplicate. */
+  id: string;
+  entity: AnnotationEntity;
+  ownerUserId: string;
+  materialId: MaterialId;
+  /** The Group C record (Bookmark | Note | Highlight) exactly as the reader uses it. */
+  data: Record<string, unknown>;
+  syncStatus: LocalSyncStatus;
+  /** True once the server has (or is known to have) a row with this id. */
+  serverKnown: boolean;
+  /** Tombstone: hidden from the UI, kept until the server confirms the delete. */
+  deleted: boolean;
+  updatedAt: string;
+  lastError?: string;
+}
+
+/** Latest reading position for one user and material (IndexedDB key: `${userId}:${materialId}`). */
+export interface LocalProgressRecord {
+  key: string;
+  ownerUserId: string;
+  materialId: MaterialId;
+  page: number;
+  totalPages: number;
+  percent: number;
+  completed: boolean;
+  /** Exact in-chapter position for EPUB (an EPUB CFI). Local only; the server stores page/chapter. */
+  locator?: string;
+  updatedAt: string;
+  syncStatus: LocalSyncStatus;
 }
 
 export interface OfflinePermission {

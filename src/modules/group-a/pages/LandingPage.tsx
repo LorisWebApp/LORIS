@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
-  ArrowRight, Bookmark, BookOpen, BookOpenText, Building2, Check, Download, FileText, Headphones,
+  ArrowRight, Bookmark, BookOpen, BookOpenText, Building2, Check, Download, Headphones,
   Heart, Library, NotebookPen, ShieldCheck, Upload, UserRound, Users, Video, WifiOff,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import bookshelf from '../assets/images/BookShelf.jpeg'
 import { supabase } from '../../../services/supabase'
 import { PublicHeader } from '../components/layouts/PublicHeader'
+import { MaterialCarousel, type CarouselMaterial } from '../../../components/catalogue/MaterialCarousel'
 
 /* ---------- content ---------- */
 
@@ -56,13 +57,25 @@ function usePublicMaterials(limit: number) {
   return items
 }
 
-function kindOf(fileType: string | null): { label: string; icon: LucideIcon } {
-  const t = (fileType ?? '').toLowerCase()
-  if (t.includes('audio') || t.includes('mp3')) return { label: 'Audio', icon: Headphones }
-  if (t.includes('video') || t.includes('mp4')) return { label: 'Video', icon: Video }
-  if (t.includes('epub')) return { label: 'eBook', icon: FileText }
-  if (t.includes('pdf')) return { label: 'Book', icon: BookOpen }
-  return { label: 'Resource', icon: FileText }
+/** Popular = real favourites + readers, via the popular_public_materials function. Hidden when there is no data. */
+const toCarouselItem = (m: PublicMaterial): CarouselMaterial => ({
+  id: m.id,
+  title: m.title,
+  author: m.author,
+  image_url: m.image_url,
+  category: m.category_name,
+})
+
+function usePopularMaterials(limit: number) {
+  const [items, setItems] = useState<PublicMaterial[] | null>(null)
+  useEffect(() => {
+    let alive = true
+    supabase
+      .rpc('popular_public_materials', { p_limit: limit })
+      .then(({ data, error }) => { if (alive) setItems(error || !data ? [] : (data as PublicMaterial[])) })
+    return () => { alive = false }
+  }, [limit])
+  return items
 }
 
 const FOOTER_LINKS: { label: string; to?: string; href?: string }[] = [
@@ -289,6 +302,7 @@ function About() {
 
 export default function LandingPage() {
   const materials = usePublicMaterials(12)
+  const popular = usePopularMaterials(12)
   const { hash } = useLocation()
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
@@ -380,7 +394,7 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* CATALOGUE PREVIEW */}
+        {/* CATALOGUE CAROUSELS */}
         <section id="catalogue" className="mx-auto max-w-[1240px] scroll-mt-20 px-5 pb-20 lg:px-8 lg:pb-28">
           <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
             <div>
@@ -391,31 +405,24 @@ export default function LandingPage() {
               Explore All Resources <ArrowRight size={18} />
             </Link>
           </div>
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {materials === null && [0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-[380px] animate-pulse rounded-2xl border border-line bg-white" />
-            ))}
-            {materials?.slice(0, 4).map((m, i) => {
-              const { label, icon: Icon } = kindOf(m.file_type)
-              return (
-                <Link key={m.id} to={`/material/${m.id}`} className="group overflow-hidden rounded-2xl border border-line bg-white text-inherit no-underline shadow-[0_2px_12px_rgba(9,47,44,0.05)] transition hover:-translate-y-1 hover:shadow-[0_18px_40px_-18px_rgba(9,47,44,0.25)]">
-                  <div className="relative aspect-[4/3] overflow-hidden">
-                    <Cover m={m} i={i} className="transition duration-500 group-hover:scale-105" />
-                    {!m.image_url && <Icon size={64} strokeWidth={1} className="absolute bottom-4 right-4 text-white/25" />}
-                  </div>
-                  <div className="p-5">
-                    <span className="rounded-full bg-mint px-3 py-1 text-xs font-semibold text-brand-text">{label}</span>
-                    <h3 className="mt-3 line-clamp-2 font-serif text-xl leading-snug">{m.title}</h3>
-                    <p className="mt-1 text-muted">{m.author || 'Unknown author'}</p>
-                    <p className="mt-3 text-xs font-bold uppercase tracking-[0.14em] text-brand">{m.category_name || 'General'}</p>
-                  </div>
-                </Link>
-              )
-            })}
-            {materials?.length === 0 && (
-              <p className="col-span-full rounded-2xl border border-dashed border-line bg-white p-10 text-center text-muted">
+
+          <div className="mt-12 space-y-14">
+            {materials?.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-line bg-white p-10 text-center text-muted">
                 New resources are being added to the catalogue. Check back soon.
               </p>
+            ) : (
+              <MaterialCarousel
+                eyebrow="Just in"
+                title="Recently added"
+                loading={materials === null}
+                items={materials?.map(toCarouselItem) ?? null}
+                seeAllTo="/catalogue"
+              />
+            )}
+            {/* Only shown when real favourite/reader activity exists. No invented rankings. */}
+            {popular && popular.length > 0 && (
+              <MaterialCarousel eyebrow="Most loved" title="Popular learning materials" items={popular.map(toCarouselItem)} seeAllTo="/catalogue" />
             )}
           </div>
           <div className="mt-10 text-center"><Btn to="/catalogue" variant="outline" icon>Explore All Resources</Btn></div>

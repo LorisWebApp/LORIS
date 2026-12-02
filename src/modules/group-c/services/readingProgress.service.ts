@@ -1,5 +1,11 @@
 import { supabase } from "../../../services/supabase";
 import type { SavedProgress } from "../types/reader.types";
+import {
+  getLocalProgress,
+  getOfflineUserId,
+  saveProgressLocally,
+} from "../../../group-d/offline/annotationStore";
+import { flushOfflineChanges, refreshSyncCounts } from "../../../group-d/offline/syncManager";
 
 function validate(progress: SavedProgress) {
   if (
@@ -17,11 +23,7 @@ function validate(progress: SavedProgress) {
 }
 
 async function currentUserId(): Promise<string> {
-  const { data, error } = await supabase.auth.getSession();
-
-  if (error) throw error;
-
-  const id = data.session?.user.id;
+  const id = await getOfflineUserId();
 
   if (!id) {
     throw new Error("Sign in to save reading progress.");
@@ -68,10 +70,29 @@ async function recordReadingActivity(userId: string): Promise<void> {
 }
 
 export const readingProgressService = {
+  /**
+   * Latest position: an unsynced local position always wins (it is newer than the server copy);
+   * otherwise the server copy is used when reachable, falling back to the device copy offline.
+   */
   async get(materialId: string): Promise<SavedProgress | null> {
     if (!materialId.trim()) return null;
 
     const userId = await currentUserId();
+    const local = await getLocalProgress(userId, materialId).catch(() => undefined);
+    const fromLocal = (): SavedProgress | null =>
+      local
+        ? {
+            materialId,
+            page: local.page,
+            totalPages: local.totalPages,
+            percent: local.percent,
+            completed: local.completed,
+            updatedAt: local.updatedAt,
+          }
+        : null;
+
+    if (local && local.syncStatus !== "synced") return fromLocal();
+    if (typeof navigator !== "undefined" && !navigator.onLine) return fromLocal();
 
     const { data, error } = await supabase
       .from("reading_progress")
@@ -80,9 +101,12 @@ export const readingProgressService = {
       .eq("material_id", materialId)
       .maybeSingle();
 
-    if (error) throw error;
+    if (error) {
+      if (local) return fromLocal();
+      throw error;
+    }
 
-    if (!data) return null;
+    if (!data) return fromLocal();
 
     return {
       materialId: data.material_id,
@@ -94,46 +118,28 @@ export const readingProgressService = {
     };
   },
 
-  async save(progress: SavedProgress): Promise<void> {
+  /** Saves to IndexedDB + the sync queue first (works offline), then syncs when online. */
+  async save(progress: SavedProgress, locator?: string): Promise<void> {
     validate(progress);
 
     const userId = await currentUserId();
 
-    const now = new Date().toISOString();
-
-    const payload = {
-      current_page: progress.page,
-      total_pages: progress.totalPages,
-      progress_percentage: progress.percent,
+    await saveProgressLocally({
+      userId,
+      materialId: progress.materialId,
+      page: progress.page,
+      totalPages: progress.totalPages,
+      percent: progress.percent,
       completed: progress.completed,
-      last_read_at: now,
-      updated_at: now,
-    };
+      locator,
+    });
 
-    const { data: existing, error: findError } = await supabase
-      .from("reading_progress")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("material_id", progress.materialId)
-      .maybeSingle();
+    void refreshSyncCounts(userId);
 
-    if (findError) throw findError;
-
-    const result = existing
-      ? await supabase
-          .from("reading_progress")
-          .update(payload)
-          .eq("id", existing.id)
-          .eq("user_id", userId)
-      : await supabase.from("reading_progress").insert({
-          ...payload,
-          user_id: userId,
-          material_id: progress.materialId,
-        });
-
-    if (result.error) throw result.error;
-
-    // Record the reading day after progress has been saved.
-    await recordReadingActivity(userId);
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      // Reading-day streak is a best-effort online extra; failing it never loses progress.
+      void recordReadingActivity(userId).catch(() => undefined);
+      void flushOfflineChanges(userId);
+    }
   },
 };

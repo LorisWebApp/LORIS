@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import LandingPage from './modules/group-a/pages/LandingPage';
 import AccountTypeSelect from './modules/group-a/pages/AccountTypeSelect';
 import Login from './modules/group-a/pages/auth/Login';
@@ -19,10 +19,10 @@ import Profile from './modules/group-c/pages/user/Profile';
 import Settings from './modules/group-c/pages/user/Settings';
 import Support from './modules/group-c/pages/user/Support';
 import OfflineNotice from './components/layout/OfflineNotice';
+import { OfflineSyncBridge } from './components/offline/OfflineSyncBridge';
 import { OfflineActionsProvider } from './modules/group-c/components/user/OfflineActionsContext';
 import Reader from './modules/group-c/pages/user/Reader';
 import OfflineLibrary from './pages/user/OfflineLibrary';
-import OfflineEpubReader from './pages/user/OfflineEpubReader';
 import OfflineViewer from './pages/user/OfflineViewer';
 import ComponentShowcase from './pages/dev/ComponentShowcase';
 import PlatformDashboard from './pages/platform/PlatformDashboard';
@@ -31,9 +31,16 @@ import OrganisationRequestReview from './pages/platform/OrganisationRequestRevie
 import OrganisationRequestResponse from './pages/public/OrganisationRequestResponse';
 import { OrganisationRegistration } from './modules/nathan/pages/public/OrganisationRegistration';
 
+/** Old /offline-reader links now open in the main Reader, which reads saved copies. */
+function OfflineReaderRedirect() {
+  const { id = '' } = useParams();
+  return <Navigate to={`/user/reader/${encodeURIComponent(id)}`} replace />;
+}
+
 export default function App() {
   return <>
   <OfflineNotice />
+  <OfflineSyncBridge />
   <Routes>
     <Route path="/" element={<LandingPage />} />
     <Route path="/personal/login" element={<PublicOnly portal="personal"><Login /></PublicOnly>} />
@@ -61,7 +68,7 @@ export default function App() {
       <Route path="/offline-library" element={<RequireRole role="end_user"><OfflineLibrary /></RequireRole>} />
       <Route path="/offline-library/downloads" element={<RequireRole role="end_user"><Navigate to="/offline-library" replace /></RequireRole>} />
       <Route path="/offline-viewer/:id" element={<RequireRole role="end_user"><OfflineViewer /></RequireRole>} />
-      <Route path="/offline-reader/:id" element={<RequireRole role="end_user"><OfflineEpubReader /></RequireRole>} />
+      <Route path="/offline-reader/:id" element={<OfflineReaderRedirect />} />
       <Route path="/manage" element={<RequireRole role="admin"><OrganisationOverview /></RequireRole>} />
       <Route path="/manage/materials" element={<RequireRole role="admin"><ManageMaterials /></RequireRole>} />
       {/* Group B's updated dashboard links to /manage/table; keep it as a compatible alias. */}
