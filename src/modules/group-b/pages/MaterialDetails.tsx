@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../supabase";
 import { useAuth } from "../../group-a/contexts/AuthContext";
-import { BookOpen, X, PlayCircle, Headphones, CloudDownload } from "lucide-react";
+import { BookOpen, X, PlayCircle, Headphones, CloudDownload, FileText } from "lucide-react";
 import { PageHeader, Button, DetailRow, StatusBadge, ToastNotification } from "../shared";
 import { FavouriteToggle } from "../../group-c/components/user/FavouriteToggle";
 import { listFavouriteIds, setFavourite } from "../../group-c/services/favourites.service";
@@ -53,6 +53,34 @@ export default function MaterialDetails() {
   const isVideo = fileType.includes("video") || fileType.includes("mp4");
   const isPDF = fileType.includes("pdf");
   const isEPUB = fileType.includes("epub");
+  // Word / PowerPoint (matched on the Office MIME types or the file extension).
+  const officeText = `${fileType} ${String(material.file_url ?? "").toLowerCase()}`;
+  const isOffice = /wordprocessingml|msword|presentationml|powerpoint|\.docx|\.pptx/.test(officeText);
+  const officeExtension = /presentationml|powerpoint|\.pptx/.test(officeText) ? "pptx" : "docx";
+
+  /**
+   * Word/PowerPoint files cannot be rendered by LORIS itself, so they are downloaded through the
+   * authenticated API (never a public storage link, and never sent to a third-party viewer).
+   */
+  const downloadOffice = async () => {
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error("Sign in to download this material.");
+      const base = toHttps(((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").trim().replace(/\/+$/, ""));
+      const response = await fetch(`${base}/api/materials/${encodeURIComponent(String(material.id))}/file`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error(response.status === 404 ? "This material is not available." : "The document could not be downloaded.");
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${String(material.title ?? "document").replace(/[\\/:*?"<>|]+/g, "-")}.${officeExtension}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (error) {
+      setToast({ message: error instanceof Error ? error.message : "The document could not be downloaded.", variant: "error" });
+    }
+  };
   const isImage = fileType.includes("image") || /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(String(material.file_url ?? ""));
 
   /**
@@ -233,7 +261,9 @@ export default function MaterialDetails() {
               </Button>
             )}
             {isImage && <Button onClick={() => setIsReading(true)} leftIcon={<BookOpen size={16} />}>View Image</Button>}
-            {user && !isOrgAdmin && !isPlatformManager && <Button variant="outline" onClick={() => void saveOffline()} loading={savingOffline} leftIcon={<CloudDownload size={16} />}>Save offline</Button>}
+            {isOffice && <Button onClick={() => void downloadOffice()} leftIcon={<FileText size={16} />}>Download {officeExtension.toUpperCase()}</Button>}
+            {/* Word/PowerPoint cannot be opened by the offline reader, so no offline save for them. */}
+            {user && !isOffice && !isOrgAdmin && !isPlatformManager && <Button variant="outline" onClick={() => void saveOffline()} loading={savingOffline} leftIcon={<CloudDownload size={16} />}>Save offline</Button>}
 
           </div>
         </div>

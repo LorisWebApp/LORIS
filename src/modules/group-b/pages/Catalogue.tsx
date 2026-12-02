@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { BookOpen, Search, PlayCircle, Headphones, Book, FileText, Video, X } from "lucide-react";
+import { BookOpen, Search, PlayCircle, Headphones, Book, FileText, Video, X, Briefcase } from "lucide-react";
 import { supabase } from "../supabase";
 import { useAuth } from "../../group-a/contexts/AuthContext";
 import { MaterialCarousel } from "../../../components/catalogue/MaterialCarousel";
@@ -68,7 +68,10 @@ export default function Catalogue() {
   // Search title, author and description (case-insensitive); optional category filter. Null fields are safe.
   const needle = searchQuery.trim().toLowerCase();
   const matchesSearch = (m: any) =>
-    !needle || [m.title, m.author, m.description].some((v) => typeof v === "string" && v.toLowerCase().includes(needle));
+    !needle ||
+    [m.title, m.author, m.description, m.isbn, m.category_name, categoryNames[String(m.category_id)]].some(
+      (v) => typeof v === "string" && v.toLowerCase().includes(needle)
+    );
   const filtered = materials.filter((m) => matchesSearch(m) && (categoryFilter === "all" || String(m.category_id ?? "") === categoryFilter));
 
   const usedCategoryIds = Array.from(new Set(materials.map((m) => m.category_id).filter(Boolean).map(String)));
@@ -78,6 +81,16 @@ export default function Catalogue() {
   const recommended = user
     ? materials.filter((m) => !favouriteIds.has(String(m.id)) && m.category_id && favouriteCategories.has(String(m.category_id))).slice(0, 12)
     : [];
+
+  // DOCX / PPTX. Matched on the exact Office MIME types or extensions ("officedocument" appears in BOTH
+  // types' MIME strings, so a plain includes('doc') check would label every presentation as DOCX).
+  const officeKind = (fileType?: string | null, fileUrl?: string | null): 'docx' | 'pptx' | null => {
+    const t = `${fileType ?? ''} ${fileUrl ?? ''}`.toLowerCase();
+    if (t.includes('wordprocessingml') || t.includes('msword') || t.includes('docx')) return 'docx';
+    if (t.includes('presentationml') || t.includes('powerpoint') || t.includes('pptx')) return 'pptx';
+    return null;
+  };
+  const officeMaterials = filtered.filter((m) => officeKind(m.file_type, m.file_url) !== null);
 
   // Get up to 5 suggestions based on what the user types
   const suggestions = needle ? materials.filter(matchesSearch).slice(0, 5) : [];
@@ -100,7 +113,7 @@ export default function Catalogue() {
               <Search className="h-5 w-5 text-gray-400 ml-3" />
               <input 
                 type="text" 
-                placeholder="Search by title or author..." 
+                placeholder="Search by title, author, category or ISBN..." 
                 className="flex-1 px-3 py-2 text-[#062B2E] outline-none text-sm bg-transparent" 
                 value={searchQuery} 
                 onChange={(e) => {
@@ -209,7 +222,46 @@ export default function Catalogue() {
           </div>
         </section>
 
-        {/* SECTION 2: AUDIO */}
+        {/* SECTION 2: DOCUMENTS & PRESENTATIONS */}
+        <section>
+          <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
+            <div>
+              <h2 className="text-[28px] font-serif text-[#0F172A]">Documents & Presentations</h2>
+              <p className="text-[#64748B] mt-1 text-[14px]">Word documents (DOCX) and PowerPoint presentations (PPTX).</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {isLoading ? <p className="text-[#64748B] col-span-3">Loading...</p> : officeMaterials.length === 0 ? (
+              <p className="text-[#64748B] col-span-3">No documents or presentations yet.</p>
+            ) : (
+              officeMaterials.map((mat) => (
+                <Link to={`/material/${mat.id}`} key={mat.id} className="group border border-[#E2E8F0] bg-white rounded-lg overflow-hidden hover:shadow-md transition flex flex-col no-underline text-inherit">
+                  <div className="h-48 bg-[#F1F5F9] relative overflow-hidden">
+                    {mat.image_url ? <img src={mat.image_url} alt="" className="w-full h-full object-cover" /> : <div className="flex h-full items-center justify-center text-[#64748B]"><Briefcase size={40}/></div>}
+                    <div className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                      {officeKind(mat.file_type, mat.file_url) === 'docx' ? (
+                        <><FileText size={14} className="text-blue-600"/> DOCX</>
+                      ) : (
+                        <><Briefcase size={14} className="text-orange-500"/> PPTX</>
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-5 flex flex-col flex-1">
+                    <h3 className="text-[20px] font-serif text-[#0F172A] leading-tight mb-1">{mat.title}</h3>
+                    <p className="text-[14px] text-[#64748B] mb-4">{mat.author}</p>
+                    <div className="flex justify-between text-[13px] border-t pt-4 mt-auto">
+                      <span className="text-[#64748B]">{mat.file_size ? `${(mat.file_size / 1024 / 1024).toFixed(1)} MB` : ''}</span>
+                      <span className="text-[#0A3D42] font-semibold">Open &rarr;</span>
+                    </div>
+                  </div>
+                </Link>
+              ))
+            )}
+          </div>
+        </section>
+
+        {/* SECTION 3: AUDIO */}
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -239,7 +291,7 @@ export default function Catalogue() {
           </div>
         </section>
 
-        {/* SECTION 3: VIDEOS */}
+        {/* SECTION 4: VIDEOS */}
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -276,7 +328,7 @@ export default function Catalogue() {
           </div>
         </section>
 
-        {/* SECTION 4: IMAGES */}
+        {/* SECTION 5: IMAGES */}
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>

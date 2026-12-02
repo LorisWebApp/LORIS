@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../supabase";
 import { getUploadAuthContext, getUploadApiBaseUrl } from "../services/uploadAuth";
@@ -12,12 +12,26 @@ export default function UploadMaterial() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastVariant, setToastVariant] = useState<"info" | "success" | "error">("info");
 
-  const [formData, setFormData] = useState({ title: "", author: "", description: "" });
+  const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
+  const [formData, setFormData] = useState({ title: "", author: "", description: "", category_id: "", isbn: "" });
+
+  useEffect(() => {
+    let cancelled = false;
+    supabase.from("categories").select("id, name").order("name").then(({ data }) => {
+      if (cancelled) return;
+      const rows = (data ?? []) as { id: string; name: string }[];
+      setCategories(rows);
+      setCategoriesLoaded(true);
+      if (rows.length > 0) setFormData((prev) => ({ ...prev, category_id: prev.category_id || String(rows[0].id) }));
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pdfFile || !formData.title) {
-      setToastMessage("Title and Material File are required.");
+    if (!pdfFile || !formData.title || (categories.length > 0 && !formData.category_id)) {
+      setToastMessage(categories.length > 0 ? "Title, Category and Material File are required." : "Title and Material File are required.");
       setToastVariant("error");
       return;
     }
@@ -45,6 +59,9 @@ export default function UploadMaterial() {
         title: formData.title,
         author: formData.author,
         description: formData.description,
+        ...(formData.category_id ? { category_id: formData.category_id } : {}),
+        // Only sent when filled in, so a database without the optional isbn column is not affected.
+        ...(formData.isbn.trim() ? { isbn: formData.isbn.trim() } : {}),
         file_name: pdfFile.name,
         file_type: uploadData.fileType || pdfFile.type || "application/pdf",
         file_size: pdfFile.size,
@@ -124,6 +141,25 @@ export default function UploadMaterial() {
                   <input type="text" className={inputClass} placeholder="e.g. Thomas H. Cormen" onChange={(e) => setFormData({...formData, author: e.target.value})} />
                 </div>
                 <div>
+                  <label className="block text-[13px] font-semibold uppercase tracking-[0.12em] text-muted mb-1">ISBN (Optional)</label>
+                  <input type="text" className={inputClass} placeholder="e.g. 978-3-16-148410-0" onChange={(e) => setFormData({...formData, isbn: e.target.value})} />
+                </div>
+                <div>
+                  <label className="block text-[13px] font-semibold uppercase tracking-[0.12em] text-muted mb-1">Category</label>
+                  <select
+                    className={inputClass + " cursor-pointer"}
+                    value={formData.category_id}
+                    onChange={(e) => setFormData({...formData, category_id: e.target.value})}
+                    disabled={!categoriesLoaded || categories.length === 0}
+                  >
+                    {!categoriesLoaded && <option value="">Loading categories...</option>}
+                    {categoriesLoaded && categories.length === 0 && <option value="">No categories available</option>}
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>{cat.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
                   <label className="block text-[13px] font-semibold uppercase tracking-[0.12em] text-muted mb-1">Description</label>
                   <textarea className={inputClass + " h-24 resize-none"} placeholder="Provide a brief summary..." onChange={(e) => setFormData({...formData, description: e.target.value})} />
                 </div>
@@ -140,8 +176,8 @@ export default function UploadMaterial() {
                 </div>
                 <div>
                   <label className="block text-[13px] font-semibold uppercase tracking-[0.12em] text-muted mb-2">Material File <span className="text-rose-text">*</span></label>
-                  <input type="file" accept=".pdf,.epub,.mp3,.mp4,.jpg,.jpeg,.png" className="w-full text-[15px] text-ink file:mr-4 file:border-0 file:bg-mint file:px-4 file:py-2.5 file:text-[14px] file:font-semibold file:text-deep hover:file:bg-line transition-colors" onChange={(e) => setPdfFile(e.target.files?.[0] || null)} />
-                  <p className="text-[13px] text-muted mt-2">Supported: PDF, EPUB, MP3, JPG, PNG, MP4</p>
+                  <input type="file" accept=".pdf,.epub,.mp3,.mp4,.jpg,.jpeg,.png,.docx,.pptx" className="w-full text-[15px] text-ink file:mr-4 file:border-0 file:bg-mint file:px-4 file:py-2.5 file:text-[14px] file:font-semibold file:text-deep hover:file:bg-line transition-colors" onChange={(e) => setPdfFile(e.target.files?.[0] || null)} />
+                  <p className="text-[13px] text-muted mt-2">Supported: PDF, EPUB, MP3, JPG, PNG, MP4, DOCX, PPTX</p>
                 </div>
               </div>
             </section>
