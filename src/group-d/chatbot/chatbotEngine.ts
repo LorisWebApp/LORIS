@@ -30,6 +30,9 @@ function normalise(value: string): string {
     .replace(/\s+/g, " ").trim();
 }
 
+/** "How do I add / delete a note" are help questions, not requests to list records. */
+const HOW_TO_OR_MANAGE = /\b(add|create|make|delete|remove|edit|change|rename|export|print|how do i|how can i)\b/;
+
 function hasAny(query: string, patterns: RegExp[]): boolean {
   return patterns.some((pattern) => pattern.test(query));
 }
@@ -72,7 +75,7 @@ export function getDatabaseIntent(message: string): ChatbotDataIntent | null {
     /\b(what|which|show|list|retrieve|find).{0,45}\b(bookmarked|saved for later|saved)\b/,
     /\b(books|materials) i (?:saved|bookmarked)\b/,
     /\b(what|which|show|list|retrieve|find).{0,45}\bmy\b.{0,25}\b(books|materials|reading list)\b/,
-  ]) && !hasAny(query, [/\b(add|create|make|how do i|how can i)\b/])) {
+  ]) && !HOW_TO_OR_MANAGE.test(query)) {
     return { type: "bookmarks" };
   }
 
@@ -81,7 +84,10 @@ export function getDatabaseIntent(message: string): ChatbotDataIntent | null {
     /\b(my notes|notes i (?:made|wrote|saved)|saved notes)\b/,
     /\b(show|list|retrieve|find|where|what).{0,35}\bnotes?\b/,
     /\b(what|where).{0,35}\b(did i write|did i note)\b/,
-  ]) && !hasAny(query, [/\b(add|create|make|how do i|how can i)\b/])) {
+    /\b(have i|did i|do i have|do i own)\b.{0,30}\b(notes?|written|wrote)\b/,
+    /\b(recent|latest|last|newest|new) notes?\b/,
+    /\bnotes? (?:i have|i made|i wrote|i took|i created|i saved|i added)\b/,
+  ]) && !HOW_TO_OR_MANAGE.test(query)) {
     return { type: "notes" };
   }
 
@@ -90,7 +96,9 @@ export function getDatabaseIntent(message: string): ChatbotDataIntent | null {
     /\b(my highlights?|highlighted passages?|text i highlighted)\b/,
     /\b(show|list|retrieve|find|what|which).{0,40}\b(highlights?|highlighted text|passages?)\b/,
     /\b(what|which).{0,35}\b(did i highlight|have i highlighted)\b/,
-  ]) && !hasAny(query, [/\b(add|create|make|how do i|how can i)\b/])) {
+    /\b(have i|did i|do i have)\b.{0,30}\b(highlights?|highlighted)\b/,
+    /\b(recent|latest|last|newest) highlights?\b/,
+  ]) && !HOW_TO_OR_MANAGE.test(query)) {
     return { type: "highlights" };
   }
 
@@ -99,7 +107,8 @@ export function getDatabaseIntent(message: string): ChatbotDataIntent | null {
     /\b(my favourites?|my favorites?|favourite books|favorite books)\b/,
     /\b(show|list|retrieve|find|what are).{0,35}\b(favourites?|favorites?)\b/,
     /\b(books|materials) i (?:like|love|marked)\b/,
-  ]) && !hasAny(query, [/\b(add|make|how do i|how can i)\b/])) {
+    /\b(have i|do i have|did i)\b.{0,30}\b(favourites?|favorites?|favourited|favorited)\b/,
+  ]) && !HOW_TO_OR_MANAGE.test(query)) {
     return { type: "favourites" };
   }
 
@@ -121,7 +130,7 @@ export function getDatabaseIntent(message: string): ChatbotDataIntent | null {
 
   // Catalogue categories.
   if (/\b(categories|category|catalogue categories|subject areas)\b/.test(query) &&
-      /\b(show|list|what|which|available|all|view|browse)\b/.test(query)) {
+      /\b(show|list|what|which|available|all|view|browse|how many|count|number of|total)\b/.test(query)) {
     return { type: "categories" };
   }
 

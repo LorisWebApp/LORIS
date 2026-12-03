@@ -52,6 +52,10 @@ const db: [string, string | null][] = [
   ["show my bookmarks", "bookmarks"], ["show my bokmarks", "bookmarks"], ["what notes do i have", "notes"],
   ["list my favourties", "favourites"], ["how many books are there in loris", "count_materials"],
   ["find books about networking", "search_materials"], ["what categories are available", "categories"],
+  ["Have I written any notes recently?", "notes"], ["do i have any notes", "notes"], ["what are my notes", "notes"], ["show my latest notes", "notes"],
+  ["how many caetegories are in the library", "categories"], ["how many categories are there", "categories"],
+  ["Which passages have I highlighted?", "highlights"], ["what about my highlights", "highlights"], ["do i have any favourites", "favourites"],
+  ["how do i delete a note", null], ["can i delete my notes", null], ["how do i add a note", null],
   ["how do i add a bookmark", null], ["what is loris", null], ["how do i find a book", null], ["show my highlights", "highlights"],
   ["what have i downloaded offline", "offline_downloads"], ["show my reading progress", "reading_progress"],
 ];

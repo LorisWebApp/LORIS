@@ -87,7 +87,7 @@ export async function executeChatbotDataQuery(intent: ChatbotDataIntent): Promis
       const { data, error } = await supabase.from("categories").select("name,description").order("name").limit(100);
       if (error) throw new Error("I couldn't retrieve the categories.");
       if (!data?.length) return "There are currently no categories available.";
-      return `Available catalogue categories:\n${data.map((item, index) => `${index + 1}. ${item.name}${item.description ? ` — ${item.description}` : ""}`).join("\n")}`;
+      return `There ${data.length === 1 ? "is" : "are"} ${data.length} catalogue categor${data.length === 1 ? "y" : "ies"}:\n${data.map((item, index) => `${index + 1}. ${item.name}${item.description ? ` — ${item.description}` : ""}`).join("\n")}`;
     }
 
     if (intent.type === "search_materials") {
