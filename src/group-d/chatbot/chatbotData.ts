@@ -50,10 +50,22 @@ function formatMaterials(rows: MaterialRow[], categories: Map<string, string>): 
   return `Here are the matching published materials I found (showing up to 8):\n${lines.join("\n")}`;
 }
 
+/** Looks up display titles for material ids so answers show names instead of UUIDs. */
+async function materialTitles(rows: Record<string, unknown>[]): Promise<Map<string, string>> {
+  const ids = [...new Set(rows.map((row) => row.material_id).filter((id): id is string => typeof id === "string" && id.length > 0))];
+  if (!ids.length) return new Map();
+  const { data, error } = await supabase.from("materials").select("id,title,author").in("id", ids);
+  if (error) return new Map(); // fall back to a generic label rather than failing the whole answer
+  return new Map((data ?? []).map((m) => [String(m.id), m.author ? `${String(m.title)} by ${String(m.author)}` : String(m.title)]));
+}
+
+const UNAVAILABLE_MATERIAL = "a material that is no longer available";
+
 async function getOwnRows<T extends Record<string, unknown>>(
   table: string,
   columns: string,
   limit = 10,
+  orderBy = "created_at",
 ): Promise<T[]> {
   const user = await requireUser();
   // Table names and column lists are internal constants selected by the switch below.
@@ -61,7 +73,7 @@ async function getOwnRows<T extends Record<string, unknown>>(
     .from(table)
     .select(columns)
     .eq("user_id", user.id)
-    .order("created_at", { ascending: false })
+    .order(orderBy, { ascending: false, nullsFirst: false })
     .limit(limit)
     .returns<T[]>();
   if (error) throw new Error("I couldn't retrieve your records. Please try again.");
@@ -101,18 +113,20 @@ export async function executeChatbotDataQuery(intent: ChatbotDataIntent): Promis
       return `There ${total === 1 ? "is" : "are"} ${total} published material${total === 1 ? "" : "s"}${term ? ` matching “${term}”` : " available to your account"}.`;
     }
 
-    const configs: Record<Exclude<ChatbotDataIntent["type"], "search_materials" | "count_materials" | "categories">, { table: string; columns: string; label: string; format: (row: Record<string, unknown>) => string }> = {
-      bookmarks: { table: "user_bookmarks", columns: "bookmark_name,page_number,material_id,created_at", label: "bookmarks", format: (r) => `${String(r.bookmark_name || "Bookmark")}${r.page_number ? ` (page ${r.page_number})` : ""}` },
-      notes: { table: "user_notes", columns: "note_title,note_content,page_number,material_id,created_at", label: "notes", format: (r) => `${String(r.note_title || "Untitled note")}${r.page_number ? ` (page ${r.page_number})` : ""}: ${String(r.note_content || "")}` },
-      highlights: { table: "user_highlights", columns: "highlighted_text,highlight_color,page_number,material_id,created_at", label: "highlights", format: (r) => `${String(r.highlighted_text || "(empty highlight)")}${r.page_number ? ` (page ${r.page_number})` : ""}` },
-      favourites: { table: "user_favourites", columns: "material_id,created_at", label: "favourites", format: (r) => `Material ID: ${String(r.material_id)}` },
-      reading_progress: { table: "reading_progress", columns: "material_id,current_page,total_pages,progress_percentage,completed,last_read_at,created_at", label: "reading progress records", format: (r) => `Material ${String(r.material_id)} — ${r.completed ? "completed" : `${String(r.progress_percentage ?? 0)}% complete (page ${String(r.current_page ?? 0)} of ${String(r.total_pages ?? "?")})`}` },
-      offline_downloads: { table: "offline_downloads", columns: "material_id,download_status,downloaded_at,expires_at,created_at", label: "offline downloads", format: (r) => `Material ${String(r.material_id)} — ${String(r.download_status)}${r.expires_at ? ` (access expires ${String(r.expires_at)})` : ""}` },
+    const configs: Record<Exclude<ChatbotDataIntent["type"], "search_materials" | "count_materials" | "categories">, { table: string; columns: string; label: string; orderBy?: string; format: (row: Record<string, unknown>, title: string) => string }> = {
+      bookmarks: { table: "user_bookmarks", columns: "bookmark_name,page_number,material_id,created_at", label: "bookmarks", format: (r, title) => `${String(r.bookmark_name || "Bookmark")}${r.page_number ? ` (page ${r.page_number})` : ""} — ${title}` },
+      notes: { table: "user_notes", columns: "note_title,note_content,page_number,material_id,created_at", label: "notes", format: (r, title) => `${String(r.note_title || "Untitled note")}${r.page_number ? ` (page ${r.page_number})` : ""} — ${title}: ${String(r.note_content || "")}` },
+      highlights: { table: "user_highlights", columns: "highlighted_text,highlight_color,page_number,material_id,created_at", label: "highlights", format: (r, title) => `${String(r.highlighted_text || "(empty highlight)")}${r.page_number ? ` (page ${r.page_number})` : ""} — ${title}` },
+      favourites: { table: "user_favourites", columns: "material_id,created_at", label: "favourites", format: (_r, title) => title },
+      reading_progress: { table: "reading_progress", columns: "material_id,current_page,total_pages,progress_percentage,completed,last_read_at,created_at", label: "reading progress records", orderBy: "last_read_at", format: (r, title) => `${title} — ${r.completed ? "completed" : `${String(r.progress_percentage ?? 0)}% complete (page ${String(r.current_page ?? 0)} of ${String(r.total_pages ?? "?")})`}` },
+      offline_downloads: { table: "offline_downloads", columns: "material_id,download_status,downloaded_at,expires_at,created_at", label: "offline downloads", format: (r, title) => `${title} — ${String(r.download_status)}${r.expires_at ? ` (access expires ${String(r.expires_at)})` : ""}` },
     };
     const config = configs[intent.type];
-    const rows = await getOwnRows<Record<string, unknown>>(config.table, config.columns);
+    const rows = await getOwnRows<Record<string, unknown>>(config.table, config.columns, 10, config.orderBy);
     if (!rows.length) return `You don't have any ${config.label} yet.`;
-    return `Your ${config.label}:\n${rows.map((row, index) => `${index + 1}. ${config.format(row)}`).join("\n")}`;
+    const titles = await materialTitles(rows);
+    const titleFor = (row: Record<string, unknown>) => titles.get(String(row.material_id)) ?? UNAVAILABLE_MATERIAL;
+    return `Your ${config.label}:\n${rows.map((row, index) => `${index + 1}. ${config.format(row, titleFor(row))}`).join("\n")}`;
   } catch (error) {
     return error instanceof Error ? error.message : "I couldn't complete that database query. Please try again.";
   }
