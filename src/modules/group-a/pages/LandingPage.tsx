@@ -336,7 +336,9 @@ export default function LandingPage() {
                 Discover, organise and access educational resources through one centralised digital library platform designed for organisations and learners.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                <Btn to="/catalogue" variant="light" icon>Explore Catalogue</Btn>
+                {/* Phones: a direct Login button. Tablets and desktops keep "Explore Catalogue". */}
+                <span className="contents sm:hidden"><Btn to="/login" variant="light" icon>Login</Btn></span>
+                <span className="hidden sm:contents"><Btn to="/catalogue" variant="light" icon>Explore Catalogue</Btn></span>
                 <Btn to="/register" variant="ghost">Get Started</Btn>
               </div>
               <p className="mt-6 text-sm text-white/50">
