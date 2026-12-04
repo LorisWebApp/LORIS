@@ -1,4 +1,4 @@
-import { ArrowLeft, PanelLeft } from "lucide-react";
+import { ArrowLeft, PanelLeft, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { SyncStatusBadge } from "../../../../components/offline/OfflineSyncBridge";
@@ -7,7 +7,10 @@ import { BookmarkButton } from "../../components/reader/BookmarkButton";
 import { ReaderFavouriteButton } from "../../components/reader/ReaderFavouriteButton";
 import { OfflineActionsProvider } from "../../components/user/OfflineActionsContext";
 import { SaveOfflineToggle } from "../../components/user/SaveOfflineToggle";
-import { listFavouriteIds, setFavourite } from "../../services/favourites.service";
+import {
+  listFavouriteIds,
+  setFavourite,
+} from "../../services/favourites.service";
 import {
   HighlightTool,
   type TextSelectionInfo,
@@ -15,6 +18,7 @@ import {
 import { NoteEditorModal } from "../../components/reader/NoteEditorModal";
 import { NotesPanel } from "../../components/reader/NotesPanel";
 import { PageText } from "../../components/reader/PageText";
+import { ReaderSettingsPanel } from "../../components/reader/ReaderSettingsPanel";
 import {
   FONT_SCALES,
   ReaderControls,
@@ -70,9 +74,10 @@ function ReaderScreen() {
   const online = useNetworkStatus();
   const isDesktop = useMediaQuery("(min-width: 1024px)");
 
-  const { prefs } = usePreferences();
+  const { prefs, update } = usePreferences();
 
   const [panelOpen, setPanelOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [fontScale, setFontScale] = useState<number>(
     FONT_SCALES[prefs.reading.fontSizeIndex] ?? 1,
@@ -88,9 +93,11 @@ function ReaderScreen() {
 
   useEffect(() => {
     let cancelled = false;
+
     listFavouriteIds()
       .then((ids) => !cancelled && setFavouriteState(ids.includes(materialId)))
       .catch(() => undefined);
+
     return () => {
       cancelled = true;
     };
@@ -99,12 +106,23 @@ function ReaderScreen() {
   const toggleFavourite = useCallback(async () => {
     const next = !favourite;
     setFavouriteState(next);
+
     try {
       await setFavourite(materialId, next);
-      setToast({ variant: "success", message: next ? "Added to your favourites." : "Removed from your favourites." });
+
+      setToast({
+        variant: "success",
+        message: next
+          ? "Added to your favourites."
+          : "Removed from your favourites.",
+      });
     } catch {
       setFavouriteState(!next);
-      setToast({ variant: "error", message: "We couldn’t update your favourites. Please try again." });
+
+      setToast({
+        variant: "error",
+        message: "We couldn’t update your favourites. Please try again.",
+      });
     }
   }, [favourite, materialId]);
 
@@ -130,6 +148,25 @@ function ReaderScreen() {
   useEffect(() => {
     setFontScale(FONT_SCALES[prefs.reading.fontSizeIndex] ?? 1);
   }, [prefs.reading.fontSizeIndex]);
+
+  /**
+   * Keep the bottom reader font-size control and saved preferences in sync.
+   */
+  const handleFontScale = (scale: number) => {
+    setFontScale(scale);
+
+    const index = FONT_SCALES.findIndex((value) => value === scale);
+
+    if (index !== -1) {
+      update((current) => ({
+        ...current,
+        reading: {
+          ...current.reading,
+          fontSizeIndex: index,
+        },
+      }));
+    }
+  };
 
   /**
    * Scroll to the top whenever the reader changes pages.
@@ -240,7 +277,11 @@ function ReaderScreen() {
                 <Button
                   size="sm"
                   variant="outline"
-                  to={online ? `/material/${encodeURIComponent(materialId)}` : `/offline-viewer/${encodeURIComponent(materialId)}`}
+                  to={
+                    online
+                      ? `/material/${encodeURIComponent(materialId)}`
+                      : `/offline-viewer/${encodeURIComponent(materialId)}`
+                  }
                 >
                   View pages
                 </Button>
@@ -379,6 +420,7 @@ function ReaderScreen() {
             {doc.author} · {doc.format} ·{" "}
             {reader.source === "offline" ? "Saved on this device" : "Online"}
           </p>
+
           <SyncStatusBadge className="text-white/75" />
         </div>
 
@@ -388,7 +430,10 @@ function ReaderScreen() {
           totalPages={doc.pages.length}
         />
 
-        <ReaderFavouriteButton active={favourite} onToggle={() => void toggleFavourite()} />
+        <ReaderFavouriteButton
+          active={favourite}
+          onToggle={() => void toggleFavourite()}
+        />
 
         <SaveOfflineToggle
           placement="reader"
@@ -410,6 +455,15 @@ function ReaderScreen() {
             report(await reader.toggleBookmark());
           }}
         />
+
+        <Button
+          variant="icon"
+          tone="inverse"
+          aria-label="Open reader settings"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Settings2 size={18} aria-hidden />
+        </Button>
 
         {!isDesktop && (
           <Button
@@ -444,6 +498,15 @@ function ReaderScreen() {
         </main>
       </div>
 
+      {/* Reader settings panel */}
+      {settingsOpen && (
+        <ReaderSettingsPanel
+          prefs={prefs}
+          onUpdate={update}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
       {/* Mobile side panel */}
       {!isDesktop && panelOpen && (
         <div
@@ -474,7 +537,7 @@ function ReaderScreen() {
         onNext={() => goTo(page + 1)}
         onJump={goTo}
         fontScale={fontScale}
-        onFontScale={setFontScale}
+        onFontScale={handleFontScale}
       />
 
       {/* Highlight selection toolbar */}
@@ -535,7 +598,9 @@ function ReaderScreen() {
   );
 }
 
-/** Reader provides its own offline state, so it works wherever it is routed. */
+/**
+ * Wraps the Reader in the Group D offline actions provider.
+ */
 export function Reader() {
   return (
     <OfflineActionsProvider>
@@ -543,5 +608,4 @@ export function Reader() {
     </OfflineActionsProvider>
   );
 }
-
 export default Reader;
