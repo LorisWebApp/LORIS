@@ -297,6 +297,131 @@ function resolveStoredObject(publicUrl) {
   return null;
 }
 
+function requireOrganisationAdmin(req, res, next) {
+  const organisationId = req.headers['x-organisation-id'];
+  if (!organisationId) return res.status(400).json({ error: 'X-Organisation-Id header is required.' });
+  isAuthorisedForOrganisation(req.authUser.id, organisationId).then((result) => {
+    if (!result.allowed || result.profile?.platform_role === 'platform_manager') {
+      return res.status(403).json({ error: 'An active organisation-admin membership is required.' });
+    }
+    req.organisationId = String(organisationId);
+    req.profile = result.profile;
+    next();
+  }).catch((error) => {
+    console.error('Organisation admin check failed:', error.message);
+    res.status(503).json({ error: 'Could not verify organisation permissions.' });
+  });
+}
+
+function invitationStatus(row) {
+  if (row.revoked_at) return 'revoked';
+  if (Date.parse(row.expires_at) <= Date.now()) return 'expired';
+  if (Number(row.uses_count) >= Number(row.max_uses)) return 'exhausted';
+  return 'active';
+}
+
+function invitationResponse(row) {
+  return {
+    id: row.id, code: row.code, organisationId: Number(row.organisation_id), role: row.role,
+    createdAt: row.created_at, expiresAt: row.expires_at, maxUses: row.max_uses,
+    usesCount: Number(row.uses_count), revokedAt: row.revoked_at, status: invitationStatus(row),
+  };
+}
+
+function newInvitationCode() {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const part = () => Array.from({ length: 3 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+  return `LORIS-${part()}-${part()}-${part()}`;
+}
+
+app.post('/api/organisation/invitation-codes', rateLimit({ limit: 10, keyPrefix: 'org-invitation-create' }), authenticate, requireOrganisationAdmin, async (req, res) => {
+  const { role, expiresAt, maxUses } = req.body || {};
+  const expiry = Date.parse(expiresAt);
+  if (!['admin', 'end_user'].includes(role) || !Number.isFinite(expiry) || expiry <= Date.now() || !Number.isInteger(maxUses) || maxUses < 1) {
+    return res.status(400).json({ error: 'Provide a valid role, future expiry date, and positive maximum use count.' });
+  }
+  try {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const code = newInvitationCode();
+      try {
+        const rows = await supabaseRest('InvitationCodes', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ organisation_id: Number(req.organisationId), code, role, expires_at: new Date(expiry).toISOString(), max_uses: maxUses, uses_count: 0 }) });
+        if (rows?.[0]) return res.status(201).json(invitationResponse(rows[0]));
+      } catch (error) {
+        if (/Supabase request failed \(409\)/.test(error.message)) continue;
+        throw error;
+      }
+    }
+    return res.status(503).json({ error: 'Could not generate a unique invitation code. Try again.' });
+  } catch (error) {
+    console.error('Invitation creation failed:', error.message);
+    return res.status(503).json({ error: 'Could not create the invitation.' });
+  }
+});
+
+app.get('/api/organisation/invitation-codes', authenticate, requireOrganisationAdmin, async (req, res) => {
+  try {
+    const query = new URLSearchParams({ select: '*', organisation_id: `eq.${req.organisationId}`, order: 'created_at.desc' });
+    const rows = await supabaseRest(`InvitationCodes?${query}`);
+    const status = String(req.query.status || 'all');
+    const search = String(req.query.search || '').trim().toUpperCase();
+    let items = (rows || []).map(invitationResponse);
+    if (status !== 'all') items = items.filter((item) => item.status === status);
+    if (search) items = items.filter((item) => item.code.includes(search));
+    const total = items.length;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 20));
+    return res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total });
+  } catch (error) {
+    console.error('Invitation listing failed:', error.message);
+    return res.status(503).json({ error: 'Could not load invitations.' });
+  }
+});
+
+app.post('/api/organisation/invitation-codes/:id/revoke', authenticate, requireOrganisationAdmin, async (req, res) => {
+  try {
+    const query = new URLSearchParams({ id: `eq.${req.params.id}`, organisation_id: `eq.${req.organisationId}`, revoked_at: 'is.null', select: 'id' });
+    const rows = await supabaseRest(`InvitationCodes?${query}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ revoked_at: new Date().toISOString() }) });
+    if (!rows?.length) return res.status(404).json({ error: 'Invitation not found or already revoked.' });
+    return res.json({ id: rows[0].id, revoked: true });
+  } catch (error) {
+    console.error('Invitation revocation failed:', error.message);
+    return res.status(503).json({ error: 'Could not revoke the invitation.' });
+  }
+});
+
+app.get('/api/organisation/users/search', authenticate, requireOrganisationAdmin, async (req, res) => {
+  const search = String(req.query.q || '').trim().toLowerCase();
+  if (search.length < 3 || search.length > 254) return res.status(400).json({ error: 'Enter at least 3 characters to search.' });
+  try {
+    const query = new URLSearchParams({ select: 'id,full_name,email', email: `ilike.*${search.replace(/[,*()]/g, '')}*`, limit: '20' });
+    const profiles = await supabaseRest(`Profiles?${query}`);
+    const memberships = await supabaseRest(`Memberships?select=user_id&organisation_id=eq.${req.organisationId}`);
+    const existing = new Set((memberships || []).map((item) => item.user_id));
+    return res.json({ items: (profiles || []).filter((item) => !existing.has(item.id)).map((item) => ({ id: item.id, fullName: item.full_name || '', email: item.email || '' })) });
+  } catch (error) {
+    console.error('Existing-user search failed:', error.message);
+    return res.status(503).json({ error: 'Could not search existing users.' });
+  }
+});
+
+app.post('/api/organisation/members', authenticate, requireOrganisationAdmin, async (req, res) => {
+  const { userId, role } = req.body || {};
+  if (typeof userId !== 'string' || !userId || !['admin', 'end_user'].includes(role)) return res.status(400).json({ error: 'Provide an existing user and a valid organisation role.' });
+  try {
+    const profileQuery = new URLSearchParams({ select: 'id', id: `eq.${userId}`, limit: '1' });
+    const profiles = await supabaseRest(`Profiles?${profileQuery}`);
+    if (!profiles?.length) return res.status(404).json({ error: 'User not found.' });
+    const dupe = await supabaseRest(`Memberships?select=id&user_id=eq.${encodeURIComponent(userId)}&organisation_id=eq.${req.organisationId}&limit=1`);
+    if (dupe?.length) return res.status(409).json({ error: 'This user is already connected to the organisation.' });
+    const rows = await supabaseRest('Memberships', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ user_id: userId, organisation_id: Number(req.organisationId), role, status: 'active' }) });
+    return res.status(201).json({ id: rows?.[0]?.id, userId, organisationId: Number(req.organisationId), role, status: 'active' });
+  } catch (error) {
+    console.error('Adding existing user failed:', error.message);
+    if (/Supabase request failed \(409\)|duplicate key/i.test(error.message)) return res.status(409).json({ error: 'This user is already connected to the organisation.' });
+    return res.status(503).json({ error: 'Could not add the existing user.' });
+  }
+});
+
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'loris-r2-upload', configured: Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_SERVICE_ROLE_KEY && r2Ready) });
 });
