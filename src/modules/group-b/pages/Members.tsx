@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Shield, UserPlus, X } from 'lucide-react';
 import { supabase } from '../supabase';
 import { useAuth } from '../../group-a/contexts/AuthContext';
-import { PageHeader, Button, StatusBadge, ToastNotification, DataTable, SearchBar, ConfirmationDialog } from '../shared';
+import { PageHeader, Button, ToastNotification, SearchBar, ConfirmationDialog } from '../shared';
+import { InvitationAdmin } from '../Components/InvitationAdmin';
 
 type PersonProfile = { full_name?: string; email?: string } | null;
 type MemberRow = { id: string; user_id: string; organisation_id: number; role: 'admin' | 'end_user'; status: 'pending' | 'active' | 'suspended'; joined_at: string; profile?: PersonProfile };
@@ -12,7 +13,7 @@ type RequestRow = { id: string; user_id: string; organisation_id: number; profil
  * Organisation members for the signed-in organisation admin: pending join requests (approve / deny),
  * the member list with search, and role / status management. Everything is read and written through
  * Supabase as the signed-in admin, so row-level security still decides what is allowed.
- * (Invitation codes are intentionally not part of this page.)
+ * Invitation and existing-user administration are available below.
  */
 export default function Members() {
   const { profile } = useAuth();
@@ -113,56 +114,30 @@ export default function Members() {
     } finally { setBusyId(null); }
   }
 
-  const memberColumns = [
-    {
-      key: 'member', header: 'Member',
-      cell: (row: MemberRow) => (
-        <div className="flex items-center gap-4">
-          <div className="h-10 w-10 shrink-0 rounded-full bg-ink text-white flex items-center justify-center font-bold text-sm">
-            {row.profile?.full_name ? row.profile.full_name.charAt(0).toUpperCase() : 'U'}
-          </div>
-          <div>
-            <p className="font-semibold text-deep">{row.profile?.full_name || 'Unnamed user'}</p>
-            <p className="text-[14px] text-muted">{row.profile?.email || 'No email available'}</p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: 'role', header: 'Role',
-      cell: (row: MemberRow) => (
-        <div className="flex items-center gap-2 text-deep font-medium capitalize">
-          {row.role === 'admin' ? <Shield size={16} className="text-brand" /> : <UserPlus size={16} className="text-muted" />}
-          <span>{row.role === 'end_user' ? 'member' : row.role}</span>
-        </div>
-      ),
-    },
-    {
-      key: 'status', header: 'Status',
-      cell: (row: MemberRow) => <StatusBadge label={row.status.toUpperCase()} variant={row.status === 'active' ? 'success' : row.status === 'pending' ? 'warning' : 'danger'} dot />,
-    },
-    {
-      key: 'joined', header: 'Joined',
-      cell: (row: MemberRow) => <span className="text-[14px] text-muted">{row.joined_at ? new Date(row.joined_at).toLocaleDateString() : '—'}</span>,
-    },
-    {
-      key: 'actions', header: 'Actions', align: 'right' as const,
-      cell: (row: MemberRow) => (
-        <div className="flex flex-wrap justify-end gap-2">
-          {row.status === 'pending' && <Button size="sm" disabled={busyId === row.id} onClick={() => void updateMember(row.id, { status: 'active' })}>Approve</Button>}
-          {row.status === 'active' && <Button size="sm" variant="outline" disabled={busyId === row.id} onClick={() => setConfirmSuspend(row)}>Suspend</Button>}
-          {row.status === 'suspended' && <Button size="sm" variant="outline" disabled={busyId === row.id} onClick={() => void updateMember(row.id, { status: 'active' })}>Reactivate</Button>}
-          {row.role === 'end_user' && row.status === 'active' && <Button size="sm" variant="text" disabled={busyId === row.id} onClick={() => void updateMember(row.id, { role: 'admin' })}>Make admin</Button>}
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="min-h-screen bg-page pb-20">
-      <div className="border-b border-line bg-white">
-        <div className="mx-auto max-w-[1312px] px-6 py-8">
-          <PageHeader title="Members" description="Manage your community and access to the library." breadcrumbs={[{ label: 'Dashboard', to: '/manage' }, { label: 'Members' }]} />
+      <div className="relative w-full overflow-hidden bg-deep text-white">
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-cover bg-center opacity-35 mix-blend-luminosity"
+          style={{ backgroundImage: "url('/images/members-banner-4x.jpeg')" }}
+        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-deep/35 mix-blend-multiply" />
+        <div className="relative z-10 mx-auto max-w-[1312px] px-6 py-8 md:py-10">
+          <PageHeader
+            title="Members"
+            description="Manage your community and access to the library."
+            breadcrumbs={[{ label: 'Dashboard', to: '/manage' }, { label: 'Members' }]}
+            tone="dark"
+            className="bg-transparent"
+            aside={(
+              <div className="min-w-[150px] rounded-md bg-white px-5 py-4 text-deep shadow-sm">
+                <p className="text-xs text-muted">Total members</p>
+                <p className="mt-1 text-3xl font-semibold">{loading ? '—' : members.length}</p>
+                <p className="mt-1 text-xs text-muted">Everyone with library access</p>
+              </div>
+            )}
+          />
         </div>
       </div>
 
@@ -187,28 +162,50 @@ export default function Members() {
           </section>
         )}
 
+        {adminOrganisationIds.length > 0 && (
+          <InvitationAdmin organisationIds={adminOrganisationIds} onMemberAdded={() => void loadData()} />
+        )}
+
         <section>
-          <div className="mb-6 flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+          <div className="mb-3 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
             <div>
-              <h2 className="font-serif text-3xl text-deep">Organisation members</h2>
-              <p className="mt-1 text-[15px] text-muted">People who have access to this library.</p>
+              <h2 className="font-serif text-xl text-deep">Organisation members</h2>
+              <p className="mt-0.5 text-xs text-muted">People who have access to this library.</p>
             </div>
-            <div className="w-full md:w-72"><SearchBar placeholder="Search members..." value={search} onChange={setSearch} /></div>
+            <div className="w-full sm:w-72"><SearchBar placeholder="Search members..." value={search} onChange={setSearch} className="text-xs" /></div>
           </div>
 
-          <div className="overflow-hidden rounded-lg border border-line bg-white shadow-sm">
+          <div className="overflow-hidden rounded-md border border-line bg-white shadow-sm">
             {loading ? (
-              <p className="p-8 text-center text-muted">Loading memberships…</p>
+              <p className="p-4 text-center text-xs text-muted">Loading memberships…</p>
             ) : !adminOrganisationIds.length ? (
-              <p className="p-8 text-center text-muted">Your account has no active organisation-admin membership.</p>
+              <p className="p-4 text-center text-xs text-muted">Your account has no active organisation-admin membership.</p>
             ) : filteredMembers.length === 0 ? (
-              <div className="p-12 text-center">
+              <div className="p-6 text-center">
                 <UserPlus className="mx-auto text-brand" />
-                <h3 className="mt-3 text-lg font-semibold">No members found</h3>
-                <p className="mt-1 text-muted">There are no matching membership records.</p>
+                <h3 className="mt-2 text-sm font-semibold">No members found</h3>
+                <p className="mt-1 text-xs text-muted">There are no matching membership records.</p>
               </div>
             ) : (
-              <DataTable columns={memberColumns} rows={filteredMembers} getRowKey={(r: MemberRow) => r.id} caption="Organisation members" />
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px] border-collapse text-left">
+                  <caption className="sr-only">Organisation members</caption>
+                  <thead className="bg-deep text-[10px] uppercase tracking-[0.12em] text-white">
+                    <tr><th className="px-2.5 py-2 font-semibold">Member</th><th className="px-2.5 py-2 font-semibold">Role</th><th className="px-2.5 py-2 font-semibold">Status</th><th className="px-2.5 py-2 font-semibold">Joined</th><th className="px-2.5 py-2 text-right font-semibold">Actions</th></tr>
+                  </thead>
+                  <tbody>
+                    {filteredMembers.map((row) => (
+                      <tr key={row.id} className="border-t border-line text-xs text-deep">
+                        <td className="px-2.5 py-2"><div className="flex items-center gap-2"><div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-deep text-[11px] font-bold text-white">{row.profile?.full_name?.charAt(0)?.toUpperCase() || 'U'}</div><div className="min-w-0"><p className="truncate font-semibold">{row.profile?.full_name || 'Unnamed user'}</p><p className="truncate text-[10px] text-muted">{row.profile?.email || 'No email available'}</p></div></div></td>
+                        <td className="px-2.5 py-2"><span className="inline-flex items-center gap-1.5">{row.role === 'admin' ? <Shield size={13} className="text-brand" /> : <UserPlus size={13} className="text-muted" />}{row.role === 'end_user' ? 'Member' : 'Admin'}</span></td>
+                        <td className="px-2.5 py-2"><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-semibold uppercase tracking-wide ${row.status === 'active' ? 'bg-emerald-50 text-emerald-700' : row.status === 'pending' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}><span className="mr-1">●</span>{row.status}</span></td>
+                        <td className="whitespace-nowrap px-2.5 py-2 text-[11px] text-muted">{row.joined_at ? new Date(row.joined_at).toLocaleDateString() : '—'}</td>
+                        <td className="px-2.5 py-2 text-right">{row.status === 'active' ? <Button size="sm" variant="outline" className="px-2.5 py-1 text-[10px]" disabled={busyId === row.id} onClick={() => setConfirmSuspend(row)}>Suspend</Button> : row.status === 'suspended' ? <Button size="sm" variant="outline" className="px-2.5 py-1 text-[10px]" disabled={busyId === row.id} onClick={() => void updateMember(row.id, { status: 'active' })}>Reactivate</Button> : <span className="text-[10px] text-muted">—</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </section>
