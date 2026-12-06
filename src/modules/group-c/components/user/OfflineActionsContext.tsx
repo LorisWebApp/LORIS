@@ -24,6 +24,7 @@ const MIME_BY_FORMAT: Record<MaterialFormat, string> = {
   MP4: "video/mp4",
   DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   PPTX: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  IMAGE: "image/jpeg",
 };
 
 const OfflineActionsContext = createContext<OfflineActions | null>(null);

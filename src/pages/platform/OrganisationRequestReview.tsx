@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, Check, Clock, X } from 'lucide-react';
+import { Button, ConfirmationDialog, Modal, SearchBar } from '../../modules/group-b/shared';
 import { decideOrganisationRequest, getPlatformDashboard, sendOrganisationDecisionEmail, sendOrganisationDetailsRequestEmail, type PlatformDashboardData } from '../../services/platform.service';
 
 type RequestRow = PlatformDashboardData['requests'][number];
@@ -31,8 +33,8 @@ function locationLabel(request: RequestRow): string {
 function DetailField({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="min-w-0">
-      <p className="text-sm text-[#B5CFC8]">{label}</p>
-      <p className="mt-1 break-words text-base text-white">{field(value)}</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted">{label}</p>
+      <p className="mt-1 break-words text-base text-deep">{field(value)}</p>
     </div>
   );
 }
@@ -52,6 +54,8 @@ export default function OrganisationRequestReview() {
   const [rejectionReason, setRejectionReason] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [search, setSearch] = useState('');
+  const [acceptingRequest, setAcceptingRequest] = useState<RequestRow | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -94,11 +98,14 @@ export default function OrganisationRequestReview() {
     }
   }
 
-  const visibleRequests = useMemo(() => requests.filter((request) => {
-    if (filter === 'pending') return request.status === 'pending';
-    if (filter === 'reviewed') return request.status === 'approved' || request.status === 'rejected';
-    return true;
-  }), [filter, requests]);
+  const visibleRequests = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return requests.filter((request) => {
+      if (filter === 'pending' && request.status !== 'pending') return false;
+      if (filter === 'reviewed' && request.status === 'pending') return false;
+      return !q || [request.organisation_name, request.email, request.city_town, request.country, request.type].some((v) => String(v ?? '').toLowerCase().includes(q));
+    });
+  }, [filter, requests, search]);
 
   const selectedRequest = visibleRequests.find((request) => request.id === selectedId) ?? null;
   const reviewedTotal = Math.max(0, requestTotal - pendingTotal);
@@ -124,7 +131,6 @@ export default function OrganisationRequestReview() {
 
   async function review(request: RequestRow, decision: 'approved' | 'rejected', notes: string | null = null) {
     const label = decision === 'approved' ? 'accept' : 'reject';
-    if (decision === 'approved' && !window.confirm(`Are you sure you want to ${label} this organisation request?`)) return;
     if (decision === 'rejected' && !notes?.trim()) {
       setError('Enter a reason for rejecting this request.');
       return;
@@ -194,27 +200,80 @@ export default function OrganisationRequestReview() {
     }
   }
 
+  const tabLabel = (tab: HistoryFilter) => `${tab === 'all' ? 'All' : tab === 'pending' ? 'Pending' : 'Reviewed'} (${counts[tab]})`;
+  const badge = (status: RequestRow['status']) => status === 'pending' ? 'bg-amber-50 text-amber-700' : status === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700';
+  const busy = selectedRequest ? busyId === selectedRequest.id : false;
+
   return (
-    <div className="min-h-[calc(100vh-73px)] bg-[#082F2A] p-4 sm:p-6 lg:p-8">
-      <div className="mx-auto grid max-w-[1600px] items-start gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(340px,1fr)]">
-        <section className="overflow-hidden rounded-xl border border-[#315C53] bg-[#123F38] text-white" aria-label="Selected organisation request">
-          {loading && !requests.length ? (
-            <p className="p-8 text-[#B5CFC8]" role="status">Loading registration requests…</p>
-          ) : selectedRequest ? (
+    <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-10">
+      <header>
+        <p className="text-sm font-semibold uppercase tracking-[.16em] text-brand">Platform management</p>
+        <h1 className="mt-2 text-4xl font-semibold text-deep">Organisation requests</h1>
+        <p className="mt-2 text-muted">Review applications from organisations that want to join LORIS.</p>
+      </header>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[{ icon: <Clock size={20} />, label: 'Awaiting review', value: pendingTotal }, { icon: <Building2 size={20} />, label: 'Reviewed', value: reviewedTotal }, { icon: <Check size={20} />, label: 'All requests', value: requestTotal }].map((stat) => (
+          <div key={stat.label} className="flex items-center gap-4 rounded-xl border border-line bg-white p-5 shadow-sm">
+            <span className="grid size-11 place-items-center rounded-lg bg-mint text-brand-text">{stat.icon}</span>
+            <div><p className="text-sm text-muted">{stat.label}</p><p className="text-3xl font-semibold tabular-nums text-deep">{loading && !requests.length ? '—' : stat.value}</p></div>
+          </div>
+        ))}
+      </div>
+
+      {error && !rejectingRequest && <div className="rounded-lg border border-rose-text/30 bg-rose-bg p-4 text-rose-text" role="alert">{error}</div>}
+      {notice && <div className="rounded-lg border border-line bg-mint p-4 text-brand-text" role="status">{notice}</div>}
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]">
+        <aside className="overflow-hidden rounded-xl border border-line bg-white shadow-sm" aria-label="Request list">
+          <div className="space-y-3 border-b border-line p-4">
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-mint p-1" role="tablist" aria-label="Filter requests">
+              {(['pending', 'reviewed', 'all'] as const).map((tab) => (
+                <button key={tab} type="button" role="tab" aria-selected={filter === tab} onClick={() => changeFilter(tab)} className={`rounded-md px-2 py-2 text-sm font-semibold transition ${filter === tab ? 'bg-white text-deep shadow-sm' : 'text-brand-text hover:bg-white/60'}`}>{tabLabel(tab)}</button>
+              ))}
+            </div>
+            <SearchBar placeholder="Search requests…" value={search} onChange={setSearch} />
+          </div>
+
+          <div className="max-h-[640px] divide-y divide-line overflow-y-auto">
+            {loading && !requests.length ? <p className="p-5 text-sm text-muted" role="status">Loading requests…</p>
+              : visibleRequests.length === 0 ? <p className="p-5 text-sm text-muted">No {filter === 'all' ? '' : `${filter} `}requests found.</p>
+              : visibleRequests.map((request) => {
+                const selected = request.id === selectedRequest?.id;
+                return (
+                  <button key={request.id} type="button" onClick={() => { setSelectedId(request.id); setDetailsRequestOpen(false); setDetailsMessage(''); setError(''); }} aria-pressed={selected} className={`block w-full border-l-4 p-4 text-left transition ${selected ? 'border-brand bg-mint-soft' : 'border-transparent hover:bg-mint-soft'}`}>
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="min-w-0 font-semibold text-deep">{field(request.organisation_name)}</span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge(request.status)}`}>{decisionLabel(request.status)}</span>
+                    </span>
+                    <span className="mt-1 block text-sm text-muted">{locationLabel(request)}</span>
+                    <span className="mt-1 block text-xs text-muted">{formatDateTime(request.created_at)}</span>
+                  </button>
+                );
+              })}
+          </div>
+
+          <footer className="border-t border-line p-4 text-sm text-muted">
+            <p>{loading ? 'Loading requests…' : `Showing ${visibleRequests.length} of ${requests.length} loaded`}</p>
+            {requestTotal > requests.length && (
+              <button type="button" disabled={loadingMore} onClick={() => void loadOlderRequests()} className="mt-2 font-semibold text-brand-text hover:underline disabled:opacity-60">{loadingMore ? 'Loading older requests…' : 'Load older requests →'}</button>
+            )}
+          </footer>
+        </aside>
+
+        <section className="overflow-hidden rounded-xl border border-line bg-white shadow-sm" aria-label="Selected organisation request">
+          {loading && !requests.length ? <p className="p-8 text-muted" role="status">Loading registration requests…</p> : selectedRequest ? (
             <>
-              <header className="border-b border-[#315C53] p-5 sm:p-6">
+              <header className="border-b border-line p-5 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className={`rounded-md px-3 py-1.5 text-sm font-semibold ${selectedRequest.status === 'pending' ? 'bg-[#50432D] text-[#F6C98B]' : selectedRequest.status === 'approved' ? 'bg-[#B0EFE5] text-[#082F2A]' : 'bg-[#0B342E] text-[#F6C98B]'}`}>
-                    {decisionLabel(selectedRequest.status)}
-                  </span>
-                  <span className="text-sm text-[#B5CFC8]">Request #{selectedRequest.id.slice(0, 8)} · {formatDateTime(selectedRequest.created_at)}</span>
+                  <span className={`rounded-full px-3 py-1 text-sm font-semibold ${badge(selectedRequest.status)}`}>{decisionLabel(selectedRequest.status)}</span>
+                  <span className="text-sm text-muted">Request #{selectedRequest.id.slice(0, 8)} · {formatDateTime(selectedRequest.created_at)}</span>
                 </div>
-                <h1 className="mt-5 text-2xl font-medium sm:text-3xl">{field(selectedRequest.organisation_name)}</h1>
-                <p className="mt-2 text-sm text-[#B5CFC8]">Organisation registration</p>
+                <h2 className="mt-4 text-3xl font-semibold text-deep">{field(selectedRequest.organisation_name)}</h2>
+                <p className="mt-1 text-sm text-muted">Organisation registration</p>
               </header>
 
-              <div className="grid grid-cols-1 gap-x-8 gap-y-6 border-b border-[#315C53] p-5 sm:grid-cols-2 sm:p-6">
-                <DetailField label="Organisation name" value={selectedRequest.organisation_name} />
+              <div className="grid grid-cols-1 gap-x-8 gap-y-5 border-b border-line p-5 sm:grid-cols-2 sm:p-6">
                 <DetailField label="Email address" value={selectedRequest.email} />
                 <DetailField label="Organisation type" value={selectedRequest.type} />
                 <DetailField label="Country" value={selectedRequest.country} />
@@ -226,137 +285,85 @@ export default function OrganisationRequestReview() {
 
               {selectedRequest.status === 'pending' ? (
                 <div className="p-5 sm:p-6">
-                  <p className="mb-4 text-sm font-medium text-white">Choose how to proceed</p>
+                  <p className="mb-4 text-sm font-semibold text-deep">Decision</p>
                   <div className="flex flex-wrap gap-3">
-                    <button type="button" disabled={busyId === selectedRequest.id} onClick={() => void review(selectedRequest, 'approved')} className="min-h-11 rounded-lg border border-[#B0EFE5] bg-[#B0EFE5] px-6 py-3 font-semibold text-[#082F2A] transition hover:bg-[#A8E6D4] disabled:cursor-wait disabled:opacity-60">Accept request</button>
-                    <button type="button" disabled={busyId === selectedRequest.id} onClick={() => { setRejectingRequest(selectedRequest); setRejectionReason(''); setError(''); }} className="min-h-11 rounded-lg border border-[#50432D] bg-[#50432D] px-6 py-3 font-semibold text-[#F6C98B] transition hover:bg-[#66553A] disabled:cursor-wait disabled:opacity-60">Reject request</button>
-                    <button type="button" disabled={busyId === selectedRequest.id} onClick={() => { setDetailsRequestOpen((open) => !open); setError(''); }} aria-expanded={detailsRequestOpen} aria-controls="details-request-form" className="min-h-11 rounded-lg border border-[#315C53] bg-[#1D5045] px-6 py-3 font-semibold text-[#B5CFC8] transition hover:bg-[#245b4e] disabled:cursor-wait disabled:opacity-60">Ask for details</button>
+                    <Button leftIcon={<Check size={16} />} disabled={busy} onClick={() => setAcceptingRequest(selectedRequest)}>Accept request</Button>
+                    <Button variant="danger" leftIcon={<X size={16} />} disabled={busy} onClick={() => { setRejectingRequest(selectedRequest); setRejectionReason(''); setError(''); }}>Reject request</Button>
+                    <Button variant="outline" disabled={busy} aria-expanded={detailsRequestOpen} aria-controls="details-request-form" onClick={() => { setDetailsRequestOpen((open) => !open); setError(''); }}>Ask for details</Button>
                   </div>
                   {detailsRequestOpen && (
-                    <form id="details-request-form" className="mt-5 max-w-2xl space-y-3 rounded-lg border border-[#315C53] bg-[#0B342E] p-4" onSubmit={(event) => { event.preventDefault(); void requestMoreDetails(selectedRequest); }}>
-                      <label htmlFor="details-request-message" className="block text-sm font-medium text-white">What information should the applicant provide?</label>
-                      <textarea id="details-request-message" value={detailsMessage} onChange={(event) => setDetailsMessage(event.target.value)} maxLength={3000} rows={4} required className="w-full rounded-lg border border-[#315C53] bg-[#123F38] p-3 text-white placeholder:text-[#B5CFC8] focus:outline-none focus:ring-2 focus:ring-[#A8E6D4]" placeholder="Describe the additional information needed…" />
-                      <p className="text-right text-xs text-[#B5CFC8]">{detailsMessage.length}/3000</p>
+                    <form id="details-request-form" className="mt-5 max-w-2xl space-y-3 rounded-lg border border-line bg-mint-soft p-4" onSubmit={(event) => { event.preventDefault(); void requestMoreDetails(selectedRequest); }}>
+                      <label htmlFor="details-request-message" className="block text-sm font-medium text-deep">What information should the applicant provide?</label>
+                      <textarea id="details-request-message" value={detailsMessage} onChange={(event) => setDetailsMessage(event.target.value)} maxLength={3000} rows={4} required className="w-full rounded-lg border border-line bg-white p-3 text-deep placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-brand/30" placeholder="Describe the additional information needed…" />
+                      <p className="text-right text-xs text-muted">{detailsMessage.length}/3000</p>
                       <div className="flex flex-wrap gap-3">
-                        <button type="submit" disabled={busyId === selectedRequest.id || !detailsMessage.trim()} className="min-h-10 rounded-lg border border-[#B0EFE5] bg-[#B0EFE5] px-5 py-2 font-semibold text-[#082F2A] transition hover:bg-[#A8E6D4] disabled:cursor-wait disabled:opacity-60">{busyId === selectedRequest.id ? 'Sending…' : 'Send email'}</button>
-                        <button type="button" disabled={busyId === selectedRequest.id} onClick={() => { setDetailsRequestOpen(false); setDetailsMessage(''); }} className="min-h-10 rounded-lg border border-[#315C53] bg-[#1D5045] px-5 py-2 font-semibold text-[#B5CFC8] transition hover:bg-[#245b4e] disabled:opacity-60">Cancel</button>
+                        <Button type="submit" loading={busy} disabled={!detailsMessage.trim()}>Send email</Button>
+                        <Button type="button" variant="text" disabled={busy} onClick={() => { setDetailsRequestOpen(false); setDetailsMessage(''); }}>Cancel</Button>
                       </div>
                     </form>
                   )}
                 </div>
               ) : (
                 <div className="space-y-3 p-5 sm:p-6" aria-live="polite">
-                  <p className={`font-semibold ${selectedRequest.status === 'approved' ? 'text-[#B0EFE5]' : 'text-[#F6C98B]'}`}>
-                    Decision: {decisionLabel(selectedRequest.status)}
-                  </p>
-                  <p className="text-sm text-[#B5CFC8]">Reviewed {formatDateTime(selectedRequest.reviewed_at)}</p>
-                  {selectedRequest.review_notes && <div><p className="text-sm text-[#B5CFC8]">{selectedRequest.status === 'rejected' ? 'Reason for rejection' : 'Review notes'}</p><p className="mt-1 whitespace-pre-wrap text-white">{selectedRequest.review_notes}</p></div>}
+                  <p className={`font-semibold ${selectedRequest.status === 'approved' ? 'text-emerald-700' : 'text-rose-700'}`}>Decision: {decisionLabel(selectedRequest.status)}</p>
+                  <p className="text-sm text-muted">Reviewed {formatDateTime(selectedRequest.reviewed_at)}</p>
+                  {selectedRequest.review_notes && <div><p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted">{selectedRequest.status === 'rejected' ? 'Reason for rejection' : 'Review notes'}</p><p className="mt-1 whitespace-pre-wrap text-deep">{selectedRequest.review_notes}</p></div>}
                 </div>
               )}
 
               {(selectedRequest.followups?.length ?? 0) > 0 && (
-                <section className="border-t border-[#315C53] p-5 sm:p-6" aria-label="Applicant follow-up">
-                  <h2 className="text-lg font-medium text-white">Additional information history</h2>
+                <section className="border-t border-line p-5 sm:p-6" aria-label="Applicant follow-up">
+                  <h3 className="text-lg font-semibold text-deep">Additional information history</h3>
                   <div className="mt-4 space-y-4">
                     {selectedRequest.followups?.map((followup, index) => (
-                      <article key={followup.id} className="rounded-lg border border-[#315C53] bg-[#0B342E] p-4">
-                        <p className="text-xs font-medium text-[#B5CFC8]">Request {index + 1} · Asked {formatDateTime(followup.asked_at)}</p>
-                        <p className="mt-3 text-sm font-semibold text-[#A8E6D4]">Platform manager’s question</p>
-                        <p className="mt-2 whitespace-pre-wrap break-words text-white">{followup.question}</p>
-                        <p className="mt-5 text-sm font-semibold text-[#A8E6D4]">Applicant’s response</p>
-                        <p className="mt-2 whitespace-pre-wrap break-words text-[#B5CFC8]">
-                          {followup.response || 'Waiting for the applicant to respond.'}
-                        </p>
-                        {followup.responded_at && (
-                          <p className="mt-2 text-xs text-[#B5CFC8]">Received {formatDateTime(followup.responded_at)}</p>
-                        )}
+                      <article key={followup.id} className="rounded-lg border border-line bg-mint-soft p-4">
+                        <p className="text-xs font-medium text-muted">Request {index + 1} · Asked {formatDateTime(followup.asked_at)}</p>
+                        <p className="mt-3 text-sm font-semibold text-brand-text">Platform manager’s question</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-deep">{followup.question}</p>
+                        <p className="mt-4 text-sm font-semibold text-brand-text">Applicant’s response</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-ink/80">{followup.response || 'Waiting for the applicant to respond.'}</p>
+                        {followup.responded_at && <p className="mt-2 text-xs text-muted">Received {formatDateTime(followup.responded_at)}</p>}
                       </article>
                     ))}
                   </div>
-                  <button type="button" onClick={() => void load()} disabled={loading} className="mt-4 text-sm font-semibold text-[#A8E6D4] underline underline-offset-4 hover:text-white disabled:opacity-60">
-                    {loading ? 'Checking…' : 'Check for updated responses'}
-                  </button>
+                  <button type="button" onClick={() => void load()} disabled={loading} className="mt-4 text-sm font-semibold text-brand-text underline underline-offset-4 hover:text-deep disabled:opacity-60">{loading ? 'Checking…' : 'Check for updated responses'}</button>
                 </section>
               )}
             </>
           ) : (
-            <div className="p-8">
-              <h1 className="text-2xl font-medium">No registration requests</h1>
-              <p className="mt-2 text-[#B5CFC8]">There are no requests in this history filter.</p>
-            </div>
+            <div className="p-8"><h2 className="text-2xl font-semibold text-deep">No request selected</h2><p className="mt-2 text-muted">{requests.length ? 'Choose a request from the list to review it.' : 'There are no registration requests yet.'}</p></div>
           )}
-          {error && <div className="m-5 rounded-lg border border-[#F6C98B]/50 bg-[#50432D] p-4 text-[#F6C98B]" role="alert">{error}</div>}
-          {notice && <div className="m-5 rounded-lg border border-[#315C53] bg-[#1D5045] p-4 text-[#B0EFE5]" role="status">{notice}</div>}
         </section>
-
-        <aside className="overflow-hidden rounded-xl border border-[#315C53] bg-[#123F38] text-white" aria-label="Registration history">
-          <header className="border-b border-[#315C53] p-5">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-2xl font-medium">Registration history</h2>
-              <span className="shrink-0 text-sm text-[#A8E6D4]">{requestTotal} {requestTotal === 1 ? 'request' : 'requests'}</span>
-            </div>
-            <p className="mt-2 text-sm text-[#B5CFC8]">Organisation registration requests</p>
-          </header>
-
-          <div className="grid grid-cols-3 gap-1 border-b border-[#315C53] p-4" role="tablist" aria-label="Filter registration history">
-            {(['all', 'pending', 'reviewed'] as const).map((tab) => (
-              <button key={tab} type="button" role="tab" aria-selected={filter === tab} onClick={() => changeFilter(tab)} className={`rounded-md px-2 py-2 text-sm capitalize transition ${filter === tab ? 'bg-[#1D5045] text-[#A8E6D4]' : 'text-[#B5CFC8] hover:bg-[#0B342E]'}`}>
-                {tab === 'all' ? `All ${counts[tab]}` : tab === 'reviewed' ? 'Reviewed' : 'Pending'}
-              </button>
-            ))}
-          </div>
-
-          <div className="max-h-[650px] space-y-1 overflow-y-auto p-2">
-            {loading && !requests.length ? <p className="p-4 text-sm text-[#B5CFC8]">Loading history…</p> : visibleRequests.length === 0 ? <p className="p-4 text-sm text-[#B5CFC8]">No {filter === 'all' ? '' : `${filter} `}requests found.</p> : visibleRequests.map((request) => {
-              const selected = request.id === selectedRequest?.id;
-              return (
-                <button key={request.id} type="button" onClick={() => { setSelectedId(request.id); setDetailsRequestOpen(false); setDetailsMessage(''); setError(''); }} aria-pressed={selected} className={`block w-full rounded-lg p-4 text-left transition ${selected ? 'bg-[#1D5045]' : 'bg-[#123F38] hover:bg-[#0B342E]'}`}>
-                  <span className="block text-xs font-semibold text-[#A8E6D4]">Organisation registration</span>
-                  <span className="mt-2 block font-medium text-white">{field(request.organisation_name)}</span>
-                  <span className="mt-1 block text-sm text-[#B5CFC8]">{locationLabel(request)}</span>
-                  <span className="mt-1 block text-sm text-[#B5CFC8]">{formatDateTime(request.created_at)} · Selected request</span>
-                  <span className={`mt-3 block text-sm font-medium ${request.status === 'approved' ? 'text-[#A8E6D4]' : request.status === 'rejected' ? 'text-[#F6C98B]' : selected ? 'text-[#A8E6D4]' : 'text-[#B5CFC8]'}`}>
-                    {selected && request.status === 'pending' ? 'Reviewing now' : decisionLabel(request.status)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <footer className="border-t border-[#315C53] p-4 text-sm text-[#B5CFC8]">
-            <p>{loading ? 'Loading requests…' : `Showing ${visibleRequests.length} of ${counts[filter]} ${counts[filter] === 1 ? 'request' : 'requests'}`}</p>
-            {requestTotal > requests.length && (
-              <button type="button" disabled={loadingMore} onClick={() => void loadOlderRequests()} className="mt-3 font-semibold text-[#A8E6D4] hover:underline disabled:opacity-60">
-                {loadingMore ? 'Loading older requests…' : 'Load older requests →'}
-              </button>
-            )}
-          </footer>
-        </aside>
       </div>
-      {rejectingRequest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
-          <form
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="reject-request-title"
-            className="w-full max-w-lg space-y-4 rounded-xl border border-[#315C53] bg-[#123F38] p-6 text-white shadow-2xl"
-            onSubmit={(event) => { event.preventDefault(); void review(rejectingRequest, 'rejected', rejectionReason); }}
-          >
-            <div>
-              <h2 id="reject-request-title" className="text-xl font-medium">Reject this request?</h2>
-              <p className="mt-2 text-sm text-[#B5CFC8]">The reason will be saved with the request and included in the email to {field(rejectingRequest.email)}.</p>
-            </div>
-            <label htmlFor="rejection-reason" className="block text-sm font-medium">Reason for rejection <span className="text-[#F6C98B]">(required)</span>
-              <textarea id="rejection-reason" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} maxLength={4000} rows={5} required autoFocus className="mt-2 w-full rounded-lg border border-[#315C53] bg-[#0B342E] p-3 text-white placeholder:text-[#B5CFC8] focus:outline-none focus:ring-2 focus:ring-[#A8E6D4]" placeholder="Explain why the request is being rejected…" />
-            </label>
-            {error && <p role="alert" className="rounded-lg border border-[#F6C98B]/50 bg-[#50432D] p-3 text-sm text-[#F6C98B]">{error}</p>}
-            <div className="flex justify-end gap-3">
-              <button type="button" disabled={busyId === rejectingRequest.id} onClick={() => { setRejectingRequest(null); setRejectionReason(''); setError(''); }} className="min-h-10 rounded-lg border border-[#315C53] px-5 py-2 font-semibold text-[#B5CFC8] hover:bg-[#0B342E] disabled:opacity-60">Cancel</button>
-              <button type="submit" disabled={busyId === rejectingRequest.id || !rejectionReason.trim()} className="min-h-10 rounded-lg border border-[#50432D] bg-[#50432D] px-5 py-2 font-semibold text-[#F6C98B] hover:bg-[#66553A] disabled:cursor-wait disabled:opacity-60">{busyId === rejectingRequest.id ? 'Rejecting…' : 'Reject and email applicant'}</button>
-            </div>
-          </form>
-        </div>
-      )}
+
+      <ConfirmationDialog
+        open={!!acceptingRequest}
+        title="Accept this organisation?"
+        description={`${field(acceptingRequest?.organisation_name)} will be created and the applicant will be able to administer it.`}
+        confirmLabel="Accept request"
+        loading={!!acceptingRequest && busyId === acceptingRequest.id}
+        onConfirm={() => { const request = acceptingRequest; setAcceptingRequest(null); if (request) void review(request, 'approved'); }}
+        onCancel={() => setAcceptingRequest(null)}
+      />
+
+      <Modal
+        open={!!rejectingRequest}
+        onClose={() => { setRejectingRequest(null); setRejectionReason(''); setError(''); }}
+        dismissible={!rejectingRequest || busyId !== rejectingRequest.id}
+        title="Reject this request?"
+        description={`The reason will be saved with the request and included in the email to ${field(rejectingRequest?.email)}.`}
+        actions={rejectingRequest && (
+          <>
+            <Button variant="text" disabled={busyId === rejectingRequest.id} onClick={() => { setRejectingRequest(null); setRejectionReason(''); setError(''); }}>Cancel</Button>
+            <Button variant="danger" loading={busyId === rejectingRequest.id} disabled={!rejectionReason.trim()} onClick={() => void review(rejectingRequest, 'rejected', rejectionReason)}>Reject and email applicant</Button>
+          </>
+        )}
+      >
+        <label htmlFor="rejection-reason" className="block text-sm font-medium text-deep">Reason for rejection <span className="text-rose-text">(required)</span>
+          <textarea id="rejection-reason" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} maxLength={4000} rows={5} required autoFocus className="mt-2 w-full rounded-lg border border-line bg-white p-3 text-deep placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-brand/30" placeholder="Explain why the request is being rejected…" />
+        </label>
+        {error && <p role="alert" className="mt-3 rounded-lg border border-rose-text/30 bg-rose-bg p-3 text-sm text-rose-text">{error}</p>}
+      </Modal>
     </div>
   );
 }

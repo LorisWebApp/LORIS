@@ -4,6 +4,8 @@ import { BookOpen, Search, PlayCircle, Headphones, Book, FileText, Video, X, Bri
 import { supabase } from "../supabase";
 import { useAuth } from "../../group-a/contexts/AuthContext";
 import { MaterialCarousel } from "../../../components/catalogue/MaterialCarousel";
+import { FilterDropdown } from "../../group-c/components/user/sharedUi";
+import { FORMAT_OPTIONS, formatFromFileType } from "../../group-c/types/userLibrary.types";
 import { FavouriteToggle } from "../../group-c/components/user/FavouriteToggle";
 import { listFavouriteIds, setFavourite } from "../../group-c/services/favourites.service";
 
@@ -20,6 +22,8 @@ export default function Catalogue() {
   const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
   const [categoryNames, setCategoryNames] = useState<Record<string, string>>({});
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [formatFilter, setFormatFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"recent" | "title" | "author">("recent");
 
   // Category names for filter chips and cards (id -> name). Failure just means ids are not shown as names.
   useEffect(() => {
@@ -72,7 +76,18 @@ export default function Catalogue() {
     [m.title, m.author, m.description, m.isbn, m.category_name, categoryNames[String(m.category_id)]].some(
       (v) => typeof v === "string" && v.toLowerCase().includes(needle)
     );
-  const filtered = materials.filter((m) => matchesSearch(m) && (categoryFilter === "all" || String(m.category_id ?? "") === categoryFilter));
+  const byFormat = (m: any) => formatFilter === "all" || formatFromFileType(m.file_type, m.file_url) === formatFilter;
+  const sortMaterials = (list: any[]) => {
+    const copy = [...list];
+    if (sortBy === "title") return copy.sort((a, b) => String(a.title ?? "").localeCompare(String(b.title ?? "")));
+    if (sortBy === "author") return copy.sort((a, b) => String(a.author ?? "").localeCompare(String(b.author ?? "")));
+    return copy.sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  };
+  const filtered = sortMaterials(
+    materials.filter((m) => matchesSearch(m) && byFormat(m) && (categoryFilter === "all" || String(m.category_id ?? "") === categoryFilter)),
+  );
+  // With a format selected, sections that have nothing in that format are hidden instead of showing "none yet".
+  const showSection = (count: number) => formatFilter === "all" || count > 0;
 
   const usedCategoryIds = Array.from(new Set(materials.map((m) => m.category_id).filter(Boolean).map(String)));
 
@@ -91,6 +106,10 @@ export default function Catalogue() {
     return null;
   };
   const officeMaterials = filtered.filter((m) => officeKind(m.file_type, m.file_url) !== null);
+  const bookCount = filtered.filter((m) => m.file_type?.includes('pdf') || m.file_type?.includes('epub')).length;
+  const audioCount = filtered.filter((m) => m.file_type?.includes('audio')).length;
+  const videoCount = filtered.filter((m) => m.file_type?.includes('video')).length;
+  const imageCount = filtered.filter((m) => m.file_type?.includes('image')).length;
 
   // Get up to 5 suggestions based on what the user types
   const suggestions = needle ? materials.filter(matchesSearch).slice(0, 5) : [];
@@ -157,6 +176,26 @@ export default function Catalogue() {
       {/* MAIN FEED */}
       <main className="max-w-[1200px] mx-auto px-8 py-10 w-full flex-1 space-y-12">
         
+        {/* Format + Sort (same controls as My Library) */}
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+          <FilterDropdown
+            label="Format"
+            value={formatFilter}
+            onChange={setFormatFilter}
+            options={[{ value: "all", label: "All formats" }, ...FORMAT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))]}
+          />
+          <FilterDropdown
+            label="Sort"
+            value={sortBy}
+            onChange={(value) => setSortBy(value as "recent" | "title" | "author")}
+            options={[
+              { value: "recent", label: "Recently added" },
+              { value: "title", label: "Title A–Z" },
+              { value: "author", label: "Author A–Z" },
+            ]}
+          />
+        </div>
+
         {/* Filters */}
         {usedCategoryIds.length > 0 && (
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by category">
@@ -183,6 +222,7 @@ export default function Catalogue() {
         )}
 
         {/* SECTION 1: BOOKS */}
+        {showSection(bookCount) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -221,8 +261,10 @@ export default function Catalogue() {
             }
           </div>
         </section>
+        )}
 
         {/* SECTION 2: DOCUMENTS & PRESENTATIONS */}
+        {showSection(officeMaterials.length) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -260,8 +302,10 @@ export default function Catalogue() {
             )}
           </div>
         </section>
+        )}
 
         {/* SECTION 3: AUDIO */}
+        {showSection(audioCount) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -290,8 +334,10 @@ export default function Catalogue() {
             )}
           </div>
         </section>
+        )}
 
         {/* SECTION 4: VIDEOS */}
+        {showSection(videoCount) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -327,8 +373,10 @@ export default function Catalogue() {
             )}
           </div>
         </section>
+        )}
 
         {/* SECTION 5: IMAGES */}
+        {showSection(imageCount) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -363,6 +411,7 @@ export default function Catalogue() {
             )}
           </div>
         </section>
+        )}
 
       </main>
 
