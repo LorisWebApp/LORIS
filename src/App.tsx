@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import LandingPage from './modules/group-a/pages/LandingPage';
 import Login from './modules/group-a/pages/auth/Login';
 import Register from './modules/group-a/pages/auth/Register';
+import JoinInvitation from './modules/group-a/pages/JoinInvitation';
 import ForgotPassword from './modules/group-a/pages/auth/ForgotPassword';
 import ResetPassword from './modules/group-a/pages/auth/ResetPassword';
 import { GlobalLayout, PublicOnly, RequireRole } from './components/layout/GlobalLayout';
@@ -23,7 +24,6 @@ import { OfflineActionsProvider } from './modules/group-c/components/user/Offlin
 import Reader from './modules/group-c/pages/user/Reader';
 import OfflineLibrary from './pages/user/OfflineLibrary';
 import OfflineViewer from './pages/user/OfflineViewer';
-import ComponentShowcase from './pages/dev/ComponentShowcase';
 import PlatformDashboard from './pages/platform/PlatformDashboard';
 import PlatformOrganisations from './pages/platform/PlatformOrganisations';
 import OrganisationRequestReview from './pages/platform/OrganisationRequestReview';
@@ -52,6 +52,8 @@ export default function App() {
     <Route path="/personal/register" element={<Navigate to="/register" replace />} />
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/reset-password" element={<ResetPassword />} />
+    {/* Invitation links: open to everyone; membership is only created after sign-in and an explicit Join. */}
+    <Route path="/join/:code" element={<JoinInvitation />} />
     <Route path="/organisation-registration" element={<OrganisationRegistration />} />
     <Route path="/organisation-request-response" element={<OrganisationRequestResponse />} />
 
@@ -80,7 +82,6 @@ export default function App() {
       <Route path="/platform/dashboard" element={<RequireRole role="platform_manager"><PlatformDashboard /></RequireRole>} />
       <Route path="/platform/organisations" element={<RequireRole role="platform_manager"><PlatformOrganisations /></RequireRole>} />
       <Route path="/platform/requests" element={<RequireRole role="platform_manager"><OrganisationRequestReview /></RequireRole>} />
-      <Route path="/showcase" element={<ComponentShowcase />} />
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes>

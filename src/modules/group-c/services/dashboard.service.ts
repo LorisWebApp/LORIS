@@ -11,24 +11,11 @@ import type {
   AnnotationSummary,
   HighlightColor,
 } from "../types/userLibrary.types";
+import { formatFromFileType } from "../types/userLibrary.types";
 
 // Convert a Supabase material row into the format used by Group C.
 function material(row: Record<string, any>): LibraryMaterial {
-  const raw = String(row.file_type ?? "").toLowerCase();
-
-  let format: LibraryMaterial["format"] = "PDF";
-
-  if (raw.includes("epub")) {
-    format = "EPUB";
-  } else if (raw.includes("audio") || raw.includes("mpeg")) {
-    format = "MP3";
-  } else if (raw.includes("video") || raw.includes("mp4")) {
-    format = "MP4";
-  } else if (raw.includes("docx")) {
-    format = "DOCX";
-  } else if (raw.includes("pptx")) {
-    format = "PPTX";
-  }
+  const format = formatFromFileType(row.file_type, row.file_url);
 
   return {
     id: row.id,
@@ -227,9 +214,7 @@ export async function fetchDashboard(): Promise<DashboardData> {
       title: meta.title,
       author: meta.author ?? "",
       category: meta.category ?? "General",
-      format: String(meta.mimeType ?? "").toLowerCase().includes("epub") ? "EPUB" as const
-        : String(meta.mimeType ?? "").toLowerCase().includes("audio") ? "MP3" as const
-        : String(meta.mimeType ?? "").toLowerCase().includes("video") ? "MP4" as const : "PDF" as const,
+      format: formatFromFileType(meta.mimeType, meta.fileName),
       kind: String(meta.mimeType ?? "").toLowerCase().includes("audio") ? "audio" as const
         : String(meta.mimeType ?? "").toLowerCase().includes("video") ? "video" as const : "book" as const,
       coverUrl: meta.coverUrl ?? null,

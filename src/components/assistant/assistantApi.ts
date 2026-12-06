@@ -27,22 +27,6 @@ export interface AssistantResponse {
   smalltalk?: boolean;
 }
 
-const MOCK_LATENCY_MS = 250;
-
-const sleep = (ms: number, signal?: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const id = setTimeout(resolve, ms);
-    if (signal?.aborted) {
-      clearTimeout(id);
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    signal?.addEventListener('abort', () => {
-      clearTimeout(id);
-      reject(new DOMException('Aborted', 'AbortError'));
-    }, { once: true });
-  });
-
 function response(text: string, matchedTopic: string | null, extra: Pick<AssistantResponse, 'suggestions' | 'smalltalk'> = {}): AssistantResponse {
   return { text, matchedTopic, botKind: matchedTopic ? 'matched' : 'handoff', ...extra };
 }
@@ -51,9 +35,7 @@ function response(text: string, matchedTopic: string | null, extra: Pick<Assista
  * Local assistant path: route recognised database intents to the real Supabase
  * read-only query service; route help questions to the existing knowledge base.
  */
-async function localAssistant(req: AssistantRequest, signal?: AbortSignal): Promise<AssistantResponse> {
-  await sleep(MOCK_LATENCY_MS, signal);
-
+async function localAssistant(req: AssistantRequest): Promise<AssistantResponse> {
   const intent = getDatabaseIntent(req.query);
   if (intent) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -71,6 +53,6 @@ async function localAssistant(req: AssistantRequest, signal?: AbortSignal): Prom
   return response(reply.text, reply.matchedTopic, { suggestions: reply.suggestions, smalltalk: reply.smalltalk });
 }
 
-export function askAssistant(req: AssistantRequest, signal?: AbortSignal): Promise<AssistantResponse> {
-  return localAssistant(req, signal);
+export function askAssistant(req: AssistantRequest, _signal?: AbortSignal): Promise<AssistantResponse> {
+  return localAssistant(req);
 }

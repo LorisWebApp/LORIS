@@ -11,6 +11,7 @@ import { Alert } from '../../components/shared/feedback/Alert'
 import { loginUser } from '../../services/auth.service'
 import { useAuth } from '../../contexts/AuthContext'
 import { getHomePath } from '../../contexts/roles'
+import { getPendingInvitationPath, readPendingInvitation } from '../../services/invitation.service'
 
 /**
  * One login form for every account. The role is not chosen here: after sign-in the backend data
@@ -26,6 +27,7 @@ function Login() {
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
+  const pendingInvitation = readPendingInvitation()
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -50,7 +52,8 @@ function Login() {
       }
 
       setSuccessMessage('Login successful!')
-      navigate(getHomePath(roles), { replace: true })
+      // A pending invitation continues straight to its join page (no need to enter the code again).
+      navigate(getPendingInvitationPath() ?? getHomePath(roles), { replace: true })
       return
     } catch (error) {
       if (error instanceof Error) {
@@ -104,6 +107,14 @@ function Login() {
             Forgot Password?
           </Link>
         </div>
+
+        {pendingInvitation && (
+          <Alert severity="info">
+            {pendingInvitation.organisationName
+              ? `After you log in you can join ${pendingInvitation.organisationName}.`
+              : 'After you log in you can accept your organisation invitation.'}
+          </Alert>
+        )}
 
         {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
 

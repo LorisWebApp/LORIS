@@ -27,6 +27,7 @@ import { ContentProtection } from "./ContentProtection";
 import { OfflinePage } from "./OfflinePage";
 import { useConnectivity } from "../../hooks/useConnectivity";
 import { PublicHeader } from "../../modules/group-a/components/layouts/PublicHeader";
+import { getPendingInvitationPath } from "../../modules/group-a/services/invitation.service";
 
 /** Pages that work without a connection. */
 const OFFLINE_SAFE_PREFIXES = [
@@ -400,7 +401,8 @@ export function PublicOnly({
         return <Navigate to="/dashboard" replace />;
       }
     } else {
-      return <Navigate to={homePath} replace />;
+      // Someone arriving from an invitation continues to its join page instead of their home page.
+      return <Navigate to={getPendingInvitationPath() ?? homePath} replace />;
     }
   }
 
