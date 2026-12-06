@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { SyncStatusBadge } from "../../../../components/offline/OfflineSyncBridge";
 import { supabase } from "../../../../services/supabase";
+import { getOfflineMaterial } from "../../../../group-d/offline/offlineMaterials";
 
 import { BookmarkButton } from "../../components/reader/BookmarkButton";
 import { ReaderFavouriteButton } from "../../components/reader/ReaderFavouriteButton";
@@ -67,10 +68,17 @@ interface MaterialDetails {
 
 /**
  * Determines the material type before mounting the text reader.
- * This prevents useReader from trying to parse audio/video files.
+ *
+ * First attempts to load metadata from Supabase.
+ * If Supabase is unavailable, retrieves metadata from
+ * Group D's existing offline storage.
+ *
+ * This allows the Group C reader to open saved PDFs and EPUBs
+ * without requiring an internet connection.
  */
 function ReaderScreen() {
   const { id: materialId = "" } = useParams();
+
   const [material, setMaterial] = useState<MaterialDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -89,28 +97,73 @@ function ReaderScreen() {
       setError("");
 
       try {
-        const { data, error: queryError } = await supabase
-          .from("materials")
-          .select("title, author, file_type")
-          .eq("id", materialId)
-          .maybeSingle();
+        let details: {
+          title: string;
+          author: string;
+          fileType: string;
+        } | null = null;
 
-        if (queryError) throw queryError;
-        if (!data)
-          throw new Error("The requested material could not be found.");
+        // First attempt to retrieve the material from Supabase.
+        try {
+          const { data, error: queryError } = await supabase
+            .from("materials")
+            .select("title, author, file_type")
+            .eq("id", materialId)
+            .maybeSingle();
 
-        const fileType = String(data.file_type ?? "").toLowerCase();
+          if (queryError) {
+            throw queryError;
+          }
 
-        const kind: MediaKind = fileType.includes("audio/mpeg")
-          ? "audio"
-          : fileType.includes("video/mp4")
-            ? "video"
-            : "reader";
+          if (data) {
+            details = {
+              title: data.title ?? "Untitled material",
+              author: data.author ?? "",
+              fileType: String(data.file_type ?? "").toLowerCase(),
+            };
+          }
+        } catch {
+          // Supabase may be unavailable while offline.
+          // Continue and attempt to retrieve the locally saved material.
+        }
+
+        // If online metadata is unavailable, retrieve the offline record.
+        if (!details) {
+          const offlineRecord = await getOfflineMaterial(materialId);
+
+          if (!offlineRecord) {
+            throw new Error(
+              "This material could not be found online or in your offline library.",
+            );
+          }
+
+          details = {
+            title: offlineRecord.metadata.title || "Untitled material",
+            author: offlineRecord.metadata.author ?? "",
+            fileType: (
+              offlineRecord.metadata.mimeType ||
+              offlineRecord.metadata.fileName ||
+              ""
+            ).toLowerCase(),
+          };
+        }
+
+        const fileType = details.fileType;
+
+        // Identify the material type.
+        const kind: MediaKind =
+          fileType.includes("audio") ||
+          /\.(mp3|wav|m4a|aac|ogg)$/i.test(fileType)
+            ? "audio"
+            : fileType.includes("video") ||
+                /\.(mp4|webm|mov|m4v)$/i.test(fileType)
+              ? "video"
+              : "reader";
 
         if (!cancelled) {
           setMaterial({
-            title: data.title ?? "Untitled material",
-            author: data.author ?? "",
+            title: details.title,
+            author: details.author,
             fileType,
             kind,
           });
@@ -124,7 +177,9 @@ function ReaderScreen() {
           );
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
@@ -152,6 +207,7 @@ function ReaderScreen() {
         <Alert severity="error" title="We couldn’t open this material">
           {error || "Material details are unavailable."}
         </Alert>
+
         <Button to={USER_ROUTES.favourites} variant="outline" className="mt-4">
           Back to library
         </Button>
@@ -190,6 +246,7 @@ function MediaPlayerScreen({
   kind: "audio" | "video";
 }) {
   const online = useNetworkStatus();
+
   const [mediaUrl, setMediaUrl] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -268,7 +325,9 @@ function MediaPlayerScreen({
           );
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
@@ -276,12 +335,16 @@ function MediaPlayerScreen({
 
     return () => {
       cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
     };
   }, [materialId, kind, online]);
 
   useEffect(() => {
     const media = mediaRef.current;
+
     if (!media) return;
 
     media.volume = volume;
@@ -299,6 +362,7 @@ function MediaPlayerScreen({
 
   const togglePlayback = async () => {
     const media = mediaRef.current;
+
     if (!media) return;
 
     if (media.paused) {
@@ -314,6 +378,7 @@ function MediaPlayerScreen({
 
   const seek = (value: number) => {
     const media = mediaRef.current;
+
     if (!media || !Number.isFinite(media.duration)) return;
 
     media.currentTime = value;
@@ -322,6 +387,7 @@ function MediaPlayerScreen({
 
   const skip = (seconds: number) => {
     const media = mediaRef.current;
+
     if (!media) return;
 
     const next = Math.max(
@@ -348,9 +414,11 @@ function MediaPlayerScreen({
 
         <div className="min-w-0 flex-1">
           <h1 className="m-0 truncate font-serif text-xl">{title}</h1>
+
           <p className="m-0 truncate text-sm text-white/65">
             {author || (kind === "audio" ? "Audio material" : "Video material")}
           </p>
+
           <SyncStatusBadge className="text-white/75" />
         </div>
       </header>
@@ -368,6 +436,7 @@ function MediaPlayerScreen({
         {!loading && error && (
           <Alert severity="error" title="Media could not be opened">
             {error}
+
             <div className="mt-3">
               <Button
                 size="sm"
@@ -417,6 +486,7 @@ function MediaPlayerScreen({
                   <h2 className="text-2xl font-semibold text-[#092F2C]">
                     {title}
                   </h2>
+
                   <p className="mt-2 text-sm text-[#6A7F7B]">
                     {author || "Audio material"}
                   </p>
@@ -441,6 +511,7 @@ function MediaPlayerScreen({
 
                 <div className="mb-3 flex items-center gap-3 text-xs text-[#6A7F7B]">
                   <span>{formatTime(currentTime)}</span>
+
                   <input
                     aria-label="Seek audio"
                     type="range"
@@ -451,6 +522,7 @@ function MediaPlayerScreen({
                     onChange={(event) => seek(Number(event.target.value))}
                     className="min-w-0 flex-1 accent-[#0B7A63]"
                   />
+
                   <span>{formatTime(duration)}</span>
                 </div>
 
@@ -560,6 +632,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
 
     try {
       await setFavourite(materialId, next);
+
       setToast({
         variant: "success",
         message: next
@@ -568,6 +641,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
       });
     } catch {
       setFavouriteState(!next);
+
       setToast({
         variant: "error",
         message: "We couldn’t update your favourites. Please try again.",
@@ -647,6 +721,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
     };
 
     window.addEventListener("keydown", handleKeyDown);
+
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [goTo, page, editor]);
 
@@ -720,6 +795,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
         <Alert severity="error" title="No reading content available">
           This material does not currently contain any readable pages.
         </Alert>
+
         <Button to={USER_ROUTES.favourites} variant="outline" className="mt-4">
           Back to library
         </Button>
@@ -735,6 +811,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
         <Alert severity="error" title="Page unavailable">
           The requested page could not be found.
         </Alert>
+
         <Button variant="outline" className="mt-4" onClick={() => goTo(1)}>
           Return to first page
         </Button>
@@ -808,10 +885,12 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
           <h1 className="m-0 truncate font-serif text-[20px] font-medium leading-tight">
             {doc.title}
           </h1>
+
           <p className="m-0 truncate text-[13px] text-white/65">
             {doc.author} · {doc.format} ·{" "}
             {reader.source === "offline" ? "Saved on this device" : "Online"}
           </p>
+
           <SyncStatusBadge className="text-white/75" />
         </div>
 
@@ -934,6 +1013,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
               page: selection.page,
               quote: selection.text,
             });
+
             setSelection(null);
             window.getSelection()?.removeAllRanges();
           }}
@@ -963,7 +1043,9 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
 
           report(result);
 
-          if (result.ok) setEditor(null);
+          if (result.ok) {
+            setEditor(null);
+          }
         }}
       />
 
