@@ -73,10 +73,17 @@ export function InvitationAdmin({ organisationIds, onMemberAdded }: { organisati
     catch (e) { setError(e instanceof Error ? e.message : 'Could not revoke invitation.'); }
     finally { setBusy(false); }
   }
-  async function share(item: Invitation) {
-    const link = `${window.location.origin}/register?code=${encodeURIComponent(item.code)}`;
-    try { await navigator.clipboard.writeText(link); }
-    catch { setError(`Copy this invitation link: ${link}`); }
+  function invitationLink(item: Invitation) {
+    return `${window.location.origin}/register?code=${encodeURIComponent(item.code)}`;
+  }
+  async function shareInstagram(item: Invitation) {
+    const link = invitationLink(item);
+    try {
+      await navigator.clipboard.writeText(link);
+      window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+    } catch {
+      setError(`Copy this invitation link and share it on Instagram: ${link}`);
+    }
   }
 
   return <div className="space-y-8">
@@ -98,7 +105,7 @@ export function InvitationAdmin({ organisationIds, onMemberAdded }: { organisati
       <div className="px-5 py-4"><h2 className="font-serif text-2xl text-deep">Member invitations</h2></div>
       <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-sm"><thead className="bg-deep text-white"><tr><th className="p-3">Invitation token</th><th>Role</th><th>Status</th><th>Created</th><th>Expiring</th><th>Used / Max</th><th>Access</th><th>Share</th></tr></thead><tbody>
         {loading && <tr><td colSpan={8} className="p-5 text-center text-muted">Loading invitations…</td></tr>}
-        {!loading && items.map((item) => <tr key={item.id} className="border-t border-line"><td className="p-3 font-mono">{item.code}</td><td>{item.role === 'admin' ? 'Organisation admin' : 'End user'}</td><td className="capitalize">{item.status}</td><td>{new Date(item.createdAt).toLocaleDateString()}</td><td>{new Date(item.expiresAt).toLocaleDateString()}</td><td>{item.usesCount} / {item.maxUses}</td><td>{item.status === 'active' ? <button className="rounded border border-rose-300 px-3 py-1 text-rose-700 disabled:opacity-50" disabled={busy} onClick={() => void revoke(item)}>Revoke</button> : item.status === 'exhausted' ? 'Max used' : item.status}</td><td>{item.status === 'active' ? <button className="rounded border border-line px-3 py-1" onClick={() => void share(item)}>Share</button> : '—'}</td></tr>)}
+        {!loading && items.map((item) => <tr key={item.id} className="border-t border-line"><td className="p-3 font-mono">{item.code}</td><td>{item.role === 'admin' ? 'Organisation admin' : 'End user'}</td><td className="capitalize">{item.status}</td><td>{new Date(item.createdAt).toLocaleDateString()}</td><td>{new Date(item.expiresAt).toLocaleDateString()}</td><td>{item.usesCount} / {item.maxUses}</td><td>{item.status === 'active' ? <button className="rounded border border-rose-300 px-3 py-1 text-rose-700 disabled:opacity-50" disabled={busy} onClick={() => void revoke(item)}>Revoke</button> : item.status === 'exhausted' ? 'Max used' : item.status}</td><td>{item.status === 'active' ? <details className="relative inline-block"><summary className="cursor-pointer list-none rounded border border-line px-3 py-1 text-center">Share</summary><div className="absolute right-0 z-10 mt-1 grid min-w-36 gap-1 rounded-lg border border-line bg-white p-2 shadow-lg"><a className="rounded px-3 py-2 text-left hover:bg-mint-soft" target="_blank" rel="noreferrer" href={'https://wa.me/?text=' + encodeURIComponent('Join our organisation on LORIS: ' + invitationLink(item))}>WhatsApp</a><a className="rounded px-3 py-2 text-left hover:bg-mint-soft" target="_blank" rel="noreferrer" href={'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(invitationLink(item))}>Facebook</a><a className="rounded px-3 py-2 text-left hover:bg-mint-soft" href={'mailto:?subject=' + encodeURIComponent('Join our organisation on LORIS') + '&body=' + encodeURIComponent('Use this invitation link: ' + invitationLink(item))}>Email</a><button className="rounded px-3 py-2 text-left hover:bg-mint-soft" onClick={() => void shareInstagram(item)}>Instagram (copy link)</button></div></details> : '—'}</td></tr>)}
         {!loading && !items.length && <tr><td colSpan={8} className="p-8 text-center text-muted">No invitations yet.</td></tr>}
       </tbody></table></div>
     </section>
