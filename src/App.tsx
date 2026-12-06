@@ -44,7 +44,9 @@ import OrganisationRequestReview from "./pages/platform/OrganisationRequestRevie
 import OrganisationRequestResponse from "./pages/public/OrganisationRequestResponse";
 import { OrganisationRegistration } from "./modules/nathan/pages/public/OrganisationRegistration";
 
-/** Old /offline-reader links now open in the main Reader, which reads saved copies. */
+/**
+ * Old /offline-reader links now open in the main Reader.
+ */
 function OfflineReaderRedirect() {
   const { id = "" } = useParams();
 
@@ -80,7 +82,7 @@ export default function App() {
           }
         />
 
-        {/* Old per-role links redirect to the shared login and registration pages. */}
+        {/* Old per-role links redirect to shared authentication pages */}
         <Route
           path="/personal/login"
           element={<Navigate to="/login" replace />}
@@ -117,9 +119,12 @@ export default function App() {
 
         {/* Application pages */}
         <Route element={<GlobalLayout />}>
-          {/* Group C - End User */}
+          {/* ========================================= */}
+          {/* Group C - End User Dashboard              */}
+          {/* ========================================= */}
+
           <Route
-            path="/dashboard"
+            path="/user/dashboard"
             element={
               <RequireRole role="end_user">
                 <OfflineActionsProvider>
@@ -129,11 +134,23 @@ export default function App() {
             }
           />
 
-          {/* Group B - Catalogue */}
+          {/* Keep the old dashboard URL working */}
+          <Route
+            path="/dashboard"
+            element={<Navigate to="/user/dashboard" replace />}
+          />
+
+          {/* ========================================= */}
+          {/* Group B - Catalogue                       */}
+          {/* ========================================= */}
+
           <Route path="/catalogue" element={<Catalogue />} />
           <Route path="/material/:id" element={<MaterialDetails />} />
 
-          {/* Group C - Favourites */}
+          {/* ========================================= */}
+          {/* Group C - Favourites                     */}
+          {/* ========================================= */}
+
           <Route
             path="/user/my-library"
             element={
@@ -156,7 +173,10 @@ export default function App() {
             }
           />
 
-          {/* Group C - Reading History */}
+          {/* ========================================= */}
+          {/* Group C - Reading History                */}
+          {/* ========================================= */}
+
           <Route
             path="/user/history"
             element={
@@ -166,7 +186,10 @@ export default function App() {
             }
           />
 
-          {/* Group C - Notes and Bookmarks */}
+          {/* ========================================= */}
+          {/* Group C - Notes and Bookmarks             */}
+          {/* ========================================= */}
+
           <Route
             path="/user/notes-bookmarks"
             element={
@@ -176,7 +199,10 @@ export default function App() {
             }
           />
 
-          {/* Group C - Profile, Settings and Support */}
+          {/* ========================================= */}
+          {/* Group C - Profile, Settings and Support   */}
+          {/* ========================================= */}
+
           <Route
             path="/user/profile"
             element={
@@ -204,7 +230,10 @@ export default function App() {
             }
           />
 
-          {/* Group C - Reader */}
+          {/* ========================================= */}
+          {/* Group C - Reader                          */}
+          {/* ========================================= */}
+
           <Route
             path="/user/reader/:id"
             element={
@@ -214,7 +243,10 @@ export default function App() {
             }
           />
 
-          {/* Offline functionality */}
+          {/* ========================================= */}
+          {/* Offline functionality                    */}
+          {/* ========================================= */}
+
           <Route
             path="/offline-library"
             element={
@@ -247,7 +279,10 @@ export default function App() {
             element={<OfflineReaderRedirect />}
           />
 
-          {/* Group B - Organisation management */}
+          {/* ========================================= */}
+          {/* Group B - Organisation Management        */}
+          {/* ========================================= */}
+
           <Route
             path="/manage"
             element={
@@ -266,7 +301,7 @@ export default function App() {
             }
           />
 
-          {/* Group B's updated dashboard links to /manage/table; keep it as a compatible alias. */}
+          {/* Compatible alias for Group B dashboard links */}
           <Route
             path="/manage/table"
             element={
@@ -294,7 +329,10 @@ export default function App() {
             }
           />
 
-          {/* Platform Manager */}
+          {/* ========================================= */}
+          {/* Platform Manager                         */}
+          {/* ========================================= */}
+
           <Route
             path="/platform"
             element={
