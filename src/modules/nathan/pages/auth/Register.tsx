@@ -1,109 +1,289 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, LoadingIndicator } from '../../components/shared';
-import { Input } from '../../components/common/Input';
-import { AuthLayout } from '../../components/layouts/AuthLayout';
-import { useOrganisation } from '../../hooks/useOrganisation';
-import { ROUTES } from '../../routes/paths';
-import { registerWithInvitation } from '../../services/auth.service';
-import { ApiError } from '../../services/http';
-import { validateOrganisationCode } from '../../services/organisation.service';
-import { getErrorMessage, isEmail, validateConfirm, validatePassword, type FieldErrors } from '../../utils/validation';
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 
-/** Account creation using an organisation invitation code (validated first on /organisation-code). */
-export function Register() {
-  const [params] = useSearchParams();
-  const codeParam = params.get('code')?.trim() ?? '';
-  const navigate = useNavigate();
-  const { organisation, setOrganisation, clearOrganisation } = useOrganisation();
+import AuthLayout from '../../components/layouts/AuthLayout'
+import Logo from '../../components/common/Logo'
+import Input from '../../components/common/Input'
 
-  // The code is trusted only if the validated organisation in context matches it.
-  const matched = organisation && (!codeParam || organisation.code === codeParam) ? organisation : null;
-  const [checking, setChecking] = useState(!matched && !!codeParam);
-  const [codeError, setCodeError] = useState<string | null>(null);
+import { Button } from '../../components/shared/buttons/Button'
+import { Alert } from '../../components/shared/feedback/Alert'
 
-  const [values, setValues] = useState({ fullName: '', email: '', password: '', confirm: '' });
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+import { supabase } from '../../services/supabase'
+import {
+  invitationMessage,
+  normaliseInvitationCode,
+  readPendingInvitation,
+  savePendingInvitation,
+  validateInvitation,
+} from '../../services/invitation.service'
 
-  // Direct visit / refresh with ?code=...: validate it again.
-  const checked = useRef(false);
-  useEffect(() => {
-    if (matched || !codeParam || checked.current) return;
-    checked.current = true;
-    validateOrganisationCode(codeParam)
-      .then((res) => {
-        if (res.valid && res.organisation) setOrganisation({ id: res.organisation.id, name: res.organisation.name, code: codeParam });
-        else setCodeError('This invitation code is not valid.');
-      })
-      .catch((err) => setCodeError(getErrorMessage(err, 'We could not check your invitation code.')))
-      .finally(() => setChecking(false));
-  }, [matched, codeParam, setOrganisation]);
+function Register() {
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [errorMessage, setErrorMessage] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
 
-  if (!matched && !codeParam) return <Navigate to={ROUTES.organisationCode} replace />;
+  // Required invitation code: typed in by hand, or carried over from an invitation link.
+  const [searchParams] = useSearchParams()
+  const [invitationCode, setInvitationCode] = useState(
+    () => normaliseInvitationCode(searchParams.get('code') ?? '') || readPendingInvitation()?.code || ''
+  )
+  const [invitationOrg, setInvitationOrg] = useState('')
+  const [invitationError, setInvitationError] = useState('')
+  const [checkingCode, setCheckingCode] = useState(false)
 
-  if (checking) {
-    return <AuthLayout title="Create your account"><LoadingIndicator centered label="Checking your invitation code…" /></AuthLayout>;
-  }
-
-  if (!matched) {
-    return (
-      <AuthLayout title="Create your account" footer={<Link to={ROUTES.organisationCode} className="font-semibold text-deep underline underline-offset-4">Enter a different code</Link>}>
-        <Alert severity="error" title="Invitation code problem">{codeError ?? 'This invitation code is not valid.'}</Alert>
-      </AuthLayout>
-    );
-  }
-
-  const update = (key: keyof typeof values) => (value: string) => {
-    setValues((v) => ({ ...v, [key]: value }));
-    setErrors((e) => ({ ...e, [key]: '' }));
-  };
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!matched) return;
-    const found: FieldErrors = {};
-    if (!values.fullName.trim()) found.fullName = 'Enter your full name.';
-    if (!values.email.trim()) found.email = 'Enter your email address.';
-    else if (!isEmail(values.email)) found.email = 'Enter a valid email address.';
-    const pw = validatePassword(values.password);
-    if (pw) found.password = pw;
-    const cf = validateConfirm(values.password, values.confirm);
-    if (cf) found.confirm = cf;
-    setErrors(found);
-    setFormError(null);
-    if (Object.keys(found).length) return;
-
-    setSubmitting(true);
+  /** Returns true when the code is valid (an empty field passes here; submit rejects it separately); shows the organisation or the reason otherwise. */
+  const checkInvitation = async (value: string): Promise<boolean> => {
+    const code = normaliseInvitationCode(value)
+    setInvitationOrg('')
+    setInvitationError('')
+    if (!code) return true
+    setCheckingCode(true)
     try {
-      await registerWithInvitation({ invitationCode: matched.code, fullName: values.fullName.trim(), email: values.email.trim(), password: values.password });
-      clearOrganisation();
-      navigate(ROUTES.verifyEmail, { replace: true, state: { email: values.email.trim() } });
-    } catch (err) {
-      if (err instanceof ApiError && err.fieldErrors) setErrors(err.fieldErrors);
-      setFormError(getErrorMessage(err));
+      const preview = await validateInvitation(code)
+      if (!preview.valid) {
+        setInvitationError(invitationMessage(preview.status))
+        return false
+      }
+      setInvitationOrg(preview.organisation?.name ?? '')
+      return true
+    } catch (error) {
+      setInvitationError(error instanceof Error ? error.message : 'We could not check this invitation code.')
+      return false
     } finally {
-      setSubmitting(false);
+      setCheckingCode(false)
+    }
+  }
+
+  useEffect(() => {
+    if (invitationCode) void checkInvitation(invitationCode)
+    // Only the code that arrived with the page is checked automatically.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+
+    setErrorMessage('')
+    setSuccessMessage('')
+
+    if (!normaliseInvitationCode(invitationCode)) {
+      setInvitationError('An invitation code is required to create an account.')
+      setErrorMessage('Please enter the invitation code you received from your organisation.')
+      return
+    }
+
+    if (password !== confirmPassword) {
+      setErrorMessage('Your passwords do not match.')
+      return
+    }
+
+    if (password.length < 8) {
+      setErrorMessage('Your password must contain at least 8 characters.')
+      return
+    }
+
+    setLoading(true)
+
+    try {
+      // The invitation code is required and must be usable.
+      const code = normaliseInvitationCode(invitationCode)
+      if (!(await checkInvitation(code))) {
+        setErrorMessage('Please enter a valid invitation code to continue.')
+        return
+      }
+
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/personal/login`,
+          data: {
+            full_name: fullName,
+          },
+        },
+      })
+
+      if (error) {
+        throw error
+      }
+
+      // With email confirmation on, Supabase returns an obfuscated user with no
+      // identities when the address is already registered.
+      if (data.user && data.user.identities && data.user.identities.length === 0) {
+        throw new Error('An account with this email already exists. Please log in or reset your password.')
+      }
+
+      // Keep the invitation until it is accepted: login / the join page pick it up from here.
+      savePendingInvitation(code)
+
+      if (data.user && !data.session) {
+        setSuccessMessage(
+          'Registration successful! Please check your email to verify your account, then log in to join your organisation.'
+        )
+      } else {
+        setSuccessMessage(
+          'Registration successful! Your account has been created.'
+        )
+      }
+
+      setFullName('')
+      setEmail('')
+      setPassword('')
+      setConfirmPassword('')
+    } catch (error) {
+      if (error instanceof Error) {
+        setErrorMessage(error.message)
+      } else {
+        setErrorMessage('Registration failed. Please try again.')
+      }
+    } finally {
+      setLoading(false)
     }
   }
 
   return (
-    <AuthLayout
-      title="Create your account"
-      description={`You're joining ${matched.name}.`}
-      footer={<span>Already have an account? <Link to={ROUTES.login} className="font-semibold text-deep underline underline-offset-4">Log in</Link></span>}
-    >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        {formError && <Alert severity="error">{formError}</Alert>}
-        <Input label="Full Name" autoComplete="name" value={values.fullName} onChange={(e) => update('fullName')(e.target.value)} error={errors.fullName} disabled={submitting} />
-        <Input label="Email" type="email" autoComplete="email" value={values.email} onChange={(e) => update('email')(e.target.value)} error={errors.email} disabled={submitting} />
-        <Input label="Enter Password" type="password" autoComplete="new-password" hint="At least 8 characters, with a letter and a number." value={values.password} onChange={(e) => update('password')(e.target.value)} error={errors.password} disabled={submitting} />
-        <Input label="Confirm Password" type="password" autoComplete="new-password" value={values.confirm} onChange={(e) => update('confirm')(e.target.value)} error={errors.confirm} disabled={submitting} />
-        <div className="flex justify-center pt-2">
-          <Button type="submit" variant="secondary" loading={submitting}>Register</Button>
+    <AuthLayout>
+      <Logo />
+
+      <div className="mb-8 text-center">
+        <h2 className="text-3xl font-semibold text-deep">
+          Create Your Account
+        </h2>
+
+        <p className="mt-2 text-base text-muted">
+          Join LORIS to discover materials, save favourites and build your own library.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-1">
+        <Input
+          label="Full Name"
+          type="text"
+          placeholder="Enter your full name"
+          name="fullName"
+          value={fullName}
+          onChange={(e) => setFullName(e.target.value)}
+        />
+
+        <Input
+          label="Email Address"
+          type="email"
+          placeholder="Enter your email address"
+          name="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+
+        <Input
+          label="Password"
+          type="password"
+          placeholder="Create a password"
+          name="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+
+        <Input
+          label="Confirm Password"
+          type="password"
+          placeholder="Confirm your password"
+          name="confirmPassword"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+        />
+
+        <div className="mb-5">
+          <label htmlFor="invitationCode" className="mb-2 block text-base font-medium text-deep">
+            Invitation code <span className="text-rose-700" aria-hidden="true">*</span>
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="invitationCode"
+              name="invitationCode"
+              required
+              aria-required="true"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="LORIS-XXXX-XXXX-XXXX"
+              value={invitationCode}
+              onChange={(e) => {
+                setInvitationCode(e.target.value.toUpperCase())
+                setInvitationOrg('')
+                setInvitationError('')
+              }}
+              onBlur={() => void checkInvitation(invitationCode)}
+              className="min-w-0 flex-1 rounded-md border border-line bg-mint-soft px-4 py-3 font-mono text-base text-deep placeholder:text-muted outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              loading={checkingCode}
+              disabled={!invitationCode.trim()}
+              onClick={() => void checkInvitation(invitationCode)}
+            >
+              Check
+            </Button>
+          </div>
+          {invitationOrg && (
+            <p className="mt-2 text-sm text-brand-text" role="status">
+              You will be asked to join {invitationOrg} once your account is ready.
+            </p>
+          )}
+          {invitationError && (
+            <p className="mt-2 text-sm text-rose-text" role="alert">{invitationError}</p>
+          )}
         </div>
+
+        {errorMessage && (
+          <div className="mb-4">
+            <Alert severity="error">
+              {errorMessage}
+            </Alert>
+          </div>
+        )}
+
+        {successMessage && (
+          <div className="mb-4">
+            <Alert severity="success">
+              {successMessage}
+            </Alert>
+          </div>
+        )}
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          fullWidth
+          loading={loading}
+        >
+          Register
+        </Button>
       </form>
+
+      <p className="mt-7 text-center text-base text-muted">
+        Already have an account?{' '}
+        <Link
+          to="/login"
+          className="font-semibold text-brand-text hover:underline"
+        >
+          Login
+        </Link>
+      </p>
+
+      <p className="mt-3 text-center text-sm text-muted">
+        Setting up a library for an organisation?{' '}
+        <Link to="/organisation-registration" className="font-semibold text-brand-text hover:underline">
+          Apply for an organisation account
+        </Link>
+      </p>
     </AuthLayout>
-  );
+  )
 }
+
+export default Register
