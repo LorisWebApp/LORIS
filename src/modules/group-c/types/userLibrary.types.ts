@@ -5,7 +5,37 @@
  * The backend must eventually return this shape from GET /api/user/dashboard.
  */
 
-export type MaterialFormat = "PDF" | "EPUB" | "MP3" | "MP4" | "DOCX" | "PPTX";
+export type MaterialFormat = "PDF" | "EPUB" | "MP3" | "MP4" | "DOCX" | "PPTX" | "IMAGE";
+
+/** Options for the "Format" filter dropdowns (Catalogue and Favourites). */
+export const FORMAT_OPTIONS: { value: MaterialFormat; label: string }[] = [
+  { value: "PDF", label: "PDF" },
+  { value: "EPUB", label: "EPUB" },
+  { value: "MP3", label: "Audio (MP3)" },
+  { value: "MP4", label: "Video (MP4)" },
+  { value: "DOCX", label: "Word (DOCX)" },
+  { value: "PPTX", label: "PowerPoint (PPTX)" },
+  { value: "IMAGE", label: "Image" },
+];
+
+/**
+ * Work out a material's format from its stored MIME type and/or file name / URL.
+ * Office files are matched on their exact MIME types or extensions, because both
+ * Word and PowerPoint MIME types contain "officedocument". Unknown files fall back to PDF.
+ */
+export function formatFromFileType(fileType?: string | null, fileUrl?: string | null): MaterialFormat {
+  const type = String(fileType ?? "").toLowerCase();
+  const name = String(fileUrl ?? "").toLowerCase().split(/[?#]/)[0];
+  const has = (mime: string, ext: RegExp) => type.includes(mime) || ext.test(name);
+
+  if (has("wordprocessingml.document", /\.docx$/)) return "DOCX";
+  if (has("presentationml.presentation", /\.pptx$/)) return "PPTX";
+  if (has("epub", /\.epub$/)) return "EPUB";
+  if (type.includes("audio") || /\.(mp3|m4a|wav|ogg)$/.test(name)) return "MP3";
+  if (type.includes("video") || /\.(mp4|webm|mov)$/.test(name)) return "MP4";
+  if (type.includes("image") || /\.(jpe?g|png|gif|webp|svg)$/.test(name)) return "IMAGE";
+  return "PDF";
+}
 
 export type MaterialKind = "book" | "paper" | "audio" | "video";
 
