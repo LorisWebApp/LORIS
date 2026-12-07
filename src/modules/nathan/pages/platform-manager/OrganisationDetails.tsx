@@ -82,7 +82,6 @@ export function OrganisationDetails() {
                     <DetailRow layout="stacked" label="Province / state" value={r.provinceOrState} />
                     <DetailRow layout="stacked" label="City / town" value={r.cityOrTown} />
                     <DetailRow layout="stacked" label="Postal code" value={r.postalCode} />
-                    <DetailRow layout="stacked" label="Submitted by" value={r.submittedBy} />
                   </dl>
 
                   {r.decisionMessage && (

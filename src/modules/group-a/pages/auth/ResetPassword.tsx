@@ -10,6 +10,7 @@ import { Alert } from '../../components/shared/feedback/Alert'
 import { LoadingIndicator } from '../../components/shared/feedback/LoadingIndicator'
 
 import { supabase } from '../../services/supabase'
+import { friendlyPasswordError } from '../../utils/passwordMessage'
 
 function ResetPassword() {
   const [password, setPassword] = useState('')
@@ -96,7 +97,7 @@ function ResetPassword() {
     } catch (error) {
       setErrorMessage(
         error instanceof Error
-          ? error.message
+          ? friendlyPasswordError(error.message)
           : 'Unable to update your password. Please try again.'
       )
     } finally {
