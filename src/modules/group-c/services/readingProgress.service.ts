@@ -1,11 +1,29 @@
 import { supabase } from "../../../services/supabase";
 import type { SavedProgress } from "../types/reader.types";
+
 import {
   getLocalProgress,
   getOfflineUserId,
   saveProgressLocally,
 } from "../../../group-d/offline/annotationStore";
-import { flushOfflineChanges, refreshSyncCounts } from "../../../group-d/offline/syncManager";
+
+import {
+  flushOfflineChanges,
+  refreshSyncCounts,
+} from "../../../group-d/offline/syncManager";
+
+export interface ReadingHistoryItem {
+  materialId: string;
+  title: string;
+  author: string;
+  format: string;
+  coverUrl: string | null;
+  page: number;
+  totalPages: number;
+  percent: number;
+  completed: boolean;
+  updatedAt: string;
+}
 
 function validate(progress: SavedProgress) {
   if (
@@ -32,10 +50,6 @@ async function currentUserId(): Promise<string> {
   return id;
 }
 
-/**
- * Returns the current browser's local date as YYYY-MM-DD.
- * This ensures reading activity is recorded using the reader's local day.
- */
 function getLocalActivityDate(): string {
   const now = new Date();
 
@@ -46,12 +60,6 @@ function getLocalActivityDate(): string {
   return `${year}-${month}-${day}`;
 }
 
-/**
- * Records that the user read today.
- *
- * The unique constraint on (user_id, activity_date)
- * prevents multiple activity records for the same day.
- */
 async function recordReadingActivity(userId: string): Promise<void> {
   const { error } = await supabase.from("reading_activity").upsert(
     {
@@ -64,21 +72,36 @@ async function recordReadingActivity(userId: string): Promise<void> {
     },
   );
 
-  if (error) {
-    throw error;
-  }
+  if (error) throw error;
+}
+
+function formatMaterialType(fileType: string | null | undefined): string {
+  const type = (fileType ?? "").toLowerCase();
+
+  if (type.includes("epub")) return "EPUB";
+  if (type.includes("pdf")) return "PDF";
+  if (type.includes("mp3") || type.includes("audio")) return "MP3";
+  if (type.includes("mp4") || type.includes("video")) return "MP4";
+  if (type.includes("ppt") || type.includes("presentation")) return "PPTX";
+  if (type.includes("doc") || type.includes("word")) return "DOCX";
+
+  return fileType?.toUpperCase() || "MATERIAL";
 }
 
 export const readingProgressService = {
   /**
-   * Latest position: an unsynced local position always wins (it is newer than the server copy);
-   * otherwise the server copy is used when reachable, falling back to the device copy offline.
+   * Retrieves the most recent reading position.
+   * Unsynced local progress takes priority over server progress.
    */
   async get(materialId: string): Promise<SavedProgress | null> {
     if (!materialId.trim()) return null;
 
     const userId = await currentUserId();
-    const local = await getLocalProgress(userId, materialId).catch(() => undefined);
+
+    const local = await getLocalProgress(userId, materialId).catch(
+      () => undefined,
+    );
+
     const fromLocal = (): SavedProgress | null =>
       local
         ? {
@@ -91,8 +114,13 @@ export const readingProgressService = {
           }
         : null;
 
-    if (local && local.syncStatus !== "synced") return fromLocal();
-    if (typeof navigator !== "undefined" && !navigator.onLine) return fromLocal();
+    if (local && local.syncStatus !== "synced") {
+      return fromLocal();
+    }
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return fromLocal();
+    }
 
     const { data, error } = await supabase
       .from("reading_progress")
@@ -118,7 +146,89 @@ export const readingProgressService = {
     };
   },
 
-  /** Saves to IndexedDB + the sync queue first (works offline), then syncs when online. */
+  /**
+   * Retrieves the user's reading history.
+   */
+  async listHistory(): Promise<ReadingHistoryItem[]> {
+    const userId = await currentUserId();
+
+    const { data: progressRows, error: progressError } = await supabase
+      .from("reading_progress")
+      .select(
+        "material_id, current_page, total_pages, progress_percentage, completed, updated_at",
+      )
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false });
+
+    if (progressError) throw progressError;
+
+    if (!progressRows?.length) return [];
+
+    const materialIds = [
+      ...new Set(
+        progressRows
+          .map((row) => row.material_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    if (!materialIds.length) return [];
+
+    const { data: materials, error: materialsError } = await supabase
+      .from("materials")
+      .select("id, title, author, file_type, image_url")
+      .in("id", materialIds);
+
+    if (materialsError) throw materialsError;
+
+    const materialMap = new Map(
+      (materials ?? []).map((material) => [material.id, material]),
+    );
+
+    return progressRows
+      .filter((progress) => materialMap.has(progress.material_id))
+      .map((progress) => {
+        const material = materialMap.get(progress.material_id)!;
+
+        return {
+          materialId: progress.material_id,
+          title: material.title ?? "Untitled material",
+          author: material.author ?? "Unknown author",
+          format: formatMaterialType(material.file_type),
+          coverUrl: material.image_url ?? null,
+          page: progress.current_page ?? 1,
+          totalPages: progress.total_pages ?? 1,
+          percent: Math.round(Number(progress.progress_percentage) || 0),
+          completed: Boolean(progress.completed),
+          updatedAt: progress.updated_at ?? new Date().toISOString(),
+        };
+      });
+  },
+
+  /** Removes only the authenticated user's progress row, never the material. */
+  async removeHistoryEntry(materialId: string): Promise<void> {
+    const userId = await currentUserId();
+    const { error } = await supabase
+      .from("reading_progress")
+      .delete()
+      .eq("user_id", userId)
+      .eq("material_id", materialId);
+    if (error) throw error;
+  },
+
+  /** Clears only the authenticated user's reading progress. */
+  async clearHistory(): Promise<void> {
+    const userId = await currentUserId();
+    const { error } = await supabase
+      .from("reading_progress")
+      .delete()
+      .eq("user_id", userId);
+    if (error) throw error;
+  },
+
+  /**
+   * Saves to IndexedDB first, then syncs when online.
+   */
   async save(progress: SavedProgress, locator?: string): Promise<void> {
     validate(progress);
 
@@ -137,7 +247,6 @@ export const readingProgressService = {
     void refreshSyncCounts(userId);
 
     if (typeof navigator !== "undefined" && navigator.onLine) {
-      // Reading-day streak is a best-effort online extra; failing it never loses progress.
       void recordReadingActivity(userId).catch(() => undefined);
       void flushOfflineChanges(userId);
     }

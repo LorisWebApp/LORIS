@@ -322,6 +322,18 @@ export function PageText({
       ? Math.min(Math.max(fontScale, 0.5), 3)
       : 1;
 
+  const fontFamily = {
+    serif: 'Georgia, "Times New Roman", serif',
+    sans: "Arial, Helvetica, sans-serif",
+    system: "system-ui, sans-serif",
+  }[prefs.reading.fontFamily];
+
+  const accessibilityScale = {
+    default: 1,
+    large: 1.1,
+    larger: 1.2,
+  }[prefs.accessibility.textSize];
+
   return (
     <article
       onMouseUp={handleSelection}
@@ -339,7 +351,8 @@ export function PageText({
         theme.page,
       )}
       style={{
-        fontSize: `${18 * safeFontScale}px`,
+        fontSize: `${18 * safeFontScale * accessibilityScale}px`,
+        fontFamily,
         letterSpacing: prefs.accessibility.letterSpacing ? "0.03em" : undefined,
       }}
     >
@@ -355,9 +368,10 @@ export function PageText({
       )}
 
       <div
-        className={cx("mt-8 space-y-[1em] font-serif", textColour)}
+        className={cx("mt-8 space-y-[1em]", textColour)}
         style={{
           lineHeight: LINE_HEIGHT[prefs.reading.lineSpacing],
+          fontFamily,
         }}
       >
         {page.loading && (

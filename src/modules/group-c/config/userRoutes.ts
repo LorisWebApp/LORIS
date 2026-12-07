@@ -3,7 +3,7 @@
  *
  * Group C owns:
  * dashboard, my-library, reader, notes-bookmarks,
- * offline-library, profile, settings and support.
+ * offline-library, reading-history, profile, settings and support.
  *
  * Group B owns:
  * catalogue and material details.
@@ -25,9 +25,12 @@ export const USER_ROUTES = {
 
   /** Opens the reader, optionally jumping to a page. */
   reader: (materialId: string, page?: number) =>
-    `${USER_BASE}/reader/${encodeURIComponent(materialId)}${page ? `?page=${page}` : ""}`,
+    `${USER_BASE}/reader/${encodeURIComponent(materialId)}${
+      page ? `?page=${page}` : ""
+    }`,
 
   favourites: `${USER_BASE}/my-library`,
+  history: `${USER_BASE}/history`,
   notes: `${USER_BASE}/notes-bookmarks`,
   offline: `${USER_BASE}/offline-library`,
   profile: `${USER_BASE}/profile`,
