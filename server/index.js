@@ -425,6 +425,71 @@ app.post('/api/organisation/members', rateLimit({ limit: 30, keyPrefix: 'org-mem
   }
 });
 
+// Organisation admin creates a brand-new account and adds it to their organisation in one step.
+// The admin chooses a temporary password and shares it with the person directly.
+async function supabaseAuthAdmin(path, options = {}) {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/admin/${path}`, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  const text = await response.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+  return { ok: response.ok, status: response.status, body };
+}
+
+app.post('/api/organisation/members/create', rateLimit({ limit: 20, keyPrefix: 'org-member-create' }), authenticate, requireOrganisationAdmin, async (req, res) => {
+  const { fullName, email, password, role } = req.body || {};
+  const name = typeof fullName === 'string' ? fullName.trim() : '';
+  const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (name.length < 2 || name.length > 120) return res.status(400).json({ error: 'Enter the person\'s full name.' });
+  if (address.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (typeof password !== 'string' || password.length < 8 || password.length > 72) return res.status(400).json({ error: 'The temporary password must be 8 to 72 characters.' });
+  if (!['admin', 'end_user'].includes(role)) return res.status(400).json({ error: 'Choose a valid organisation role.' });
+
+  let createdAuthId = null;
+  try {
+    const existing = await supabaseRest(`Profiles?select=id&email=ilike.${encodeURIComponent(address.replace(/[,*()%\\]/g, ''))}&limit=1`);
+    if (existing?.length) return res.status(409).json({ error: 'An account with this email already exists. Search for it with "Add an existing user" instead.' });
+
+    const created = await supabaseAuthAdmin('users', {
+      method: 'POST',
+      body: JSON.stringify({ email: address, password, email_confirm: true, user_metadata: { full_name: name } }),
+    });
+    if (!created.ok) {
+      if (created.status === 422 || /already|registered|exists/i.test(JSON.stringify(created.body || {}))) {
+        return res.status(409).json({ error: 'An account with this email already exists.' });
+      }
+      console.error('Auth admin create user failed with status', created.status);
+      return res.status(503).json({ error: 'Could not create the account.' });
+    }
+    createdAuthId = created.body?.id || null;
+    if (!createdAuthId) return res.status(503).json({ error: 'Could not create the account.' });
+
+    // The auth.users trigger creates the Profiles row; look it up to link the membership.
+    const profiles = await supabaseRest(`Profiles?select=id&auth_user_id=eq.${encodeURIComponent(createdAuthId)}&limit=1`);
+    const profileId = profiles?.[0]?.id;
+    if (!profileId) throw new Error('Profile was not created for the new account.');
+
+    const rows = await supabaseRest('Memberships', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ user_id: profileId, organisation_id: Number(req.organisationId), role, status: 'active' }),
+    });
+    return res.status(201).json({ id: rows?.[0]?.id, userId: profileId, email: address, fullName: name, organisationId: Number(req.organisationId), role, status: 'active' });
+  } catch (error) {
+    console.error('Creating member failed:', error.message);
+    // Roll back the half-created account so the email can be used again.
+    if (createdAuthId) await supabaseAuthAdmin(`users/${encodeURIComponent(createdAuthId)}`, { method: 'DELETE' }).catch(() => {});
+    return res.status(503).json({ error: 'Could not create the member. Nothing was saved.' });
+  }
+});
+
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'loris-r2-upload', configured: Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_SERVICE_ROLE_KEY && r2Ready) });
 });

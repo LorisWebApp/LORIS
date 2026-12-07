@@ -7,6 +7,7 @@ import {
   Pagination, SectionHeader, StatDisplay, StatusBadge, UserAvatar, type DataTableColumn,
 } from '../shared';
 import { InvitationAdmin } from '../Components/InvitationAdmin';
+import { AddMemberModal } from '../Components/AddMemberModal';
 
 type PersonProfile = { id: string; full_name?: string; email?: string } | null;
 type MemberRow = { id: string; user_id: string; organisation_id: number; role: 'admin' | 'end_user'; status: 'pending' | 'active' | 'suspended'; joined_at: string; profile?: PersonProfile };
@@ -36,6 +37,7 @@ export default function Members() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: 'success' | 'error' | 'info' } | null>(null);
   const [confirmSuspend, setConfirmSuspend] = useState<MemberRow | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
 
   const orgName = adminOrgs.find((o) => o.id === orgId)?.name ?? 'your organisation';
 
@@ -195,7 +197,7 @@ export default function Members() {
                   <SectionHeader
                     title={<span id="manage-users">Manage users</span>}
                     description="Search your community and suspend access when someone should pause."
-                    actions={<Button variant="outline" size="sm" leftIcon={<UserPlus size={14} aria-hidden />} onClick={() => setTab('invitations')}>Invite people</Button>}
+                    actions={<div className="flex flex-wrap gap-2"><Button size="sm" leftIcon={<UserPlus size={14} aria-hidden />} onClick={() => setAddOpen(true)}>Add member</Button><Button variant="outline" size="sm" onClick={() => setTab('invitations')}>Invite people</Button></div>}
                   />
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <TabNavigation
@@ -232,6 +234,16 @@ export default function Members() {
           </>
         )}
       </main>
+
+      {orgId && (
+        <AddMemberModal
+          open={addOpen}
+          organisationId={orgId}
+          organisationName={orgName}
+          onClose={() => setAddOpen(false)}
+          onCreated={(message) => { setAddOpen(false); setToast({ message, variant: 'success' }); void loadData(); }}
+        />
+      )}
 
       <ConfirmationDialog
         open={!!confirmSuspend}
