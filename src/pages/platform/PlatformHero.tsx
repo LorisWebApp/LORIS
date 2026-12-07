@@ -4,11 +4,13 @@ import { Link } from 'react-router-dom';
 export type HeroStat = { label: string; value: ReactNode; icon: ReactNode };
 
 /** Deep-green header band used by the platform-manager pages, with the key figures set into it. */
-export function PlatformHero({ title, description, actions, stats }: {
+export function PlatformHero({ title, description, actions, stats, eyebrow }: {
   title: string;
   description: string;
   actions?: ReactNode;
-  stats: HeroStat[];
+  stats?: HeroStat[];
+  /** When given, replaces the breadcrumb with a short line above the title. */
+  eyebrow?: string;
 }) {
   return (
     <div
@@ -19,11 +21,15 @@ export function PlatformHero({ title, description, actions, stats }: {
       }}
     >
       <div className="mx-auto max-w-[1500px] px-6 pb-9 pt-8 lg:px-10 lg:pb-11 lg:pt-10">
-        <nav aria-label="Breadcrumb" className="text-sm text-badge/80">
-          <Link to="/platform" className="underline-offset-4 hover:underline">Platform management</Link>
-          <span aria-hidden="true" className="mx-2 text-badge/40">/</span>
-          <span className="text-white/90">{title}</span>
-        </nav>
+        {eyebrow ? (
+          <p className="text-sm text-badge/80">{eyebrow}</p>
+        ) : (
+          <nav aria-label="Breadcrumb" className="text-sm text-badge/80">
+            <Link to="/platform" className="underline-offset-4 hover:underline">Platform management</Link>
+            <span aria-hidden="true" className="mx-2 text-badge/40">/</span>
+            <span className="text-white/90">{title}</span>
+          </nav>
+        )}
         <div className="mt-4 flex flex-wrap items-end justify-between gap-5">
           <div className="min-w-0">
             <h1 className="text-4xl font-semibold leading-tight md:text-5xl">{title}</h1>
@@ -31,7 +37,7 @@ export function PlatformHero({ title, description, actions, stats }: {
           </div>
           {actions}
         </div>
-        <div className="mt-8 grid gap-4 sm:grid-cols-3">
+        {stats && stats.length > 0 && <div className="mt-8 grid gap-4 sm:grid-cols-3">
           {stats.map((stat) => (
             <div key={stat.label} className="flex items-center gap-4 rounded-xl bg-white/[.07] p-5 ring-1 ring-white/15">
               <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-badge text-ink">{stat.icon}</span>
@@ -41,7 +47,7 @@ export function PlatformHero({ title, description, actions, stats }: {
               </div>
             </div>
           ))}
-        </div>
+        </div>}
       </div>
     </div>
   );

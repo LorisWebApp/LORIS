@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Mail, Shield, UserPlus, Users, X } from 'lucide-react';
+import { UserPlus } from 'lucide-react';
 import { supabase } from '../supabase';
 import { useAuth } from '../../group-a/contexts/AuthContext';
-import { PageHeader, Button, ToastNotification, SearchBar, ConfirmationDialog, TabNavigation } from '../shared';
+import {
+  PageHeader, Button, ToastNotification, SearchBar, ConfirmationDialog, TabNavigation, DataTable, EmptyState,
+  Pagination, SectionHeader, StatDisplay, StatusBadge, UserAvatar, type DataTableColumn,
+} from '../shared';
 import { InvitationAdmin } from '../Components/InvitationAdmin';
-import { ExistingUserAdd } from '../Components/ExistingUserAdd';
 
-type PersonProfile = { id: string; auth_user_id?: string; full_name?: string; email?: string } | null;
+type PersonProfile = { id: string; full_name?: string; email?: string } | null;
 type MemberRow = { id: string; user_id: string; organisation_id: number; role: 'admin' | 'end_user'; status: 'pending' | 'active' | 'suspended'; joined_at: string; profile?: PersonProfile };
-type RequestRow = { id: string; user_id: string; organisation_id: number; profile?: PersonProfile };
-type TabId = 'members' | 'requests' | 'invitations' | 'add';
+type TabId = 'members' | 'invitations';
+type StatusFilter = 'all' | 'active' | 'suspended';
+
+const PAGE_SIZE = 8;
+const STATUS_LABEL: Record<MemberRow['status'], string> = { active: 'Active', pending: 'Pending', suspended: 'Suspended' };
 
 /**
- * Organisation members for the signed-in organisation admin, organised in four tabs:
- * Members (list, suspend / reactivate), Join requests (approve / deny), Invitations (generate,
- * share, revoke) and Add existing user. Data is read through Supabase as the signed-in admin
- * (row-level security still applies); invitation and manual-add operations go through the
- * organisation-admin API, which re-checks that the caller administers the organisation.
+ * Organisation members for the signed-in organisation admin, in two tabs:
+ * Members (list, suspend / reactivate) and Invitations (generate, share, revoke).
+ * Data is read through Supabase as the signed-in admin (row-level security still applies);
+ * invitation operations go through the organisation-admin API, which re-checks that the caller
+ * administers the organisation.
  */
 export default function Members() {
   const { profile } = useAuth();
@@ -24,8 +29,9 @@ export default function Members() {
   const [adminOrgs, setAdminOrgs] = useState<{ id: number; name: string }[]>([]);
   const [orgId, setOrgId] = useState<number | null>(null);
   const [members, setMembers] = useState<MemberRow[]>([]);
-  const [requests, setRequests] = useState<RequestRow[]>([]);
+  const [filter, setFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: 'success' | 'error' | 'info' } | null>(null);
@@ -65,22 +71,13 @@ export default function Members() {
         .order('joined_at', { ascending: false });
       if (memberError) throw memberError;
 
-      // Join requests are optional: if the table is not available the page still works.
-      const { data: requestData, error: requestError } = await supabase.from('JoinRequests')
-        .select('id, user_id, organisation_id')
-        .eq('organisation_id', orgId)
-        .eq('status', 'pending');
-      if (requestError) console.warn('Join requests unavailable:', requestError.message);
-
-      const ids = Array.from(new Set([...(memberData ?? []).map((m) => m.user_id), ...(requestData ?? []).map((r) => r.user_id)]));
-      // A request may reference either the profile id or the auth user id; resolve both.
+      const ids = Array.from(new Set((memberData ?? []).map((m) => m.user_id)));
       const { data: profiles } = ids.length
-        ? await supabase.from('Profiles').select('id, auth_user_id, full_name, email').or(`id.in.(${ids.join(',')}),auth_user_id.in.(${ids.join(',')})`)
+        ? await supabase.from('Profiles').select('id, full_name, email').in('id', ids)
         : { data: [] as NonNullable<PersonProfile>[] };
-      const profileOf = (userId: string): PersonProfile => (profiles ?? []).find((p) => p.id === userId || p.auth_user_id === userId) ?? null;
+      const profileOf = (userId: string): PersonProfile => (profiles ?? []).find((p) => p.id === userId) ?? null;
 
       setMembers((memberData ?? []).map((m) => ({ ...m, profile: profileOf(m.user_id) })) as MemberRow[]);
-      setRequests(requestError ? [] : ((requestData ?? []).map((r) => ({ ...r, profile: profileOf(r.user_id) })) as RequestRow[]));
     } catch (error) {
       setToast({ message: error instanceof Error ? error.message : 'Could not load organisation members.', variant: 'error' });
     } finally { setLoading(false); }
@@ -88,38 +85,18 @@ export default function Members() {
 
   useEffect(() => { void loadData(); }, [loadData]);
 
-  const filteredMembers = useMemo(
-    () => members.filter((m) => `${m.profile?.full_name ?? ''} ${m.profile?.email ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())),
-    [members, search],
-  );
+  const filteredMembers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return members.filter((m) => (filter === 'all' || m.status === filter)
+      && (!q || `${m.profile?.full_name ?? ''} ${m.profile?.email ?? ''}`.toLowerCase().includes(q)));
+  }, [members, filter, search]);
+
   const activeCount = members.filter((m) => m.status === 'active').length;
-
-  async function approveRequest(request: RequestRow) {
-    if (!request.profile?.id) { setToast({ message: 'This request is not linked to a LORIS account.', variant: 'error' }); return; }
-    setBusyId(request.id);
-    try {
-      const { error: insertError } = await supabase.from('Memberships').insert({ user_id: request.profile.id, organisation_id: request.organisation_id, role: 'end_user', status: 'active' });
-      if (insertError) throw insertError;
-      const { error: deleteError } = await supabase.from('JoinRequests').delete().eq('id', request.id);
-      if (deleteError) throw deleteError;
-      setToast({ message: 'Member approved.', variant: 'success' });
-      await loadData();
-    } catch (error) {
-      setToast({ message: error instanceof Error ? error.message : 'Failed to approve the request.', variant: 'error' });
-    } finally { setBusyId(null); }
-  }
-
-  async function denyRequest(request: RequestRow) {
-    setBusyId(request.id);
-    try {
-      const { error } = await supabase.from('JoinRequests').delete().eq('id', request.id);
-      if (error) throw error;
-      setToast({ message: 'Request denied.', variant: 'info' });
-      await loadData();
-    } catch (error) {
-      setToast({ message: error instanceof Error ? error.message : 'Failed to deny the request.', variant: 'error' });
-    } finally { setBusyId(null); }
-  }
+  const suspendedCount = members.filter((m) => m.status === 'suspended').length;
+  const adminCount = members.filter((m) => m.role === 'admin' && m.status === 'active').length;
+  const pageRows = filteredMembers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const from = filteredMembers.length ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const to = Math.min(page * PAGE_SIZE, filteredMembers.length);
 
   async function updateMember(id: string, patch: Partial<Pick<MemberRow, 'role' | 'status'>>) {
     // An admin must not suspend or demote their own membership (could leave an organisation without an admin).
@@ -139,11 +116,28 @@ export default function Members() {
     } finally { setBusyId(null); }
   }
 
+  const columns: DataTableColumn<MemberRow>[] = [
+    { key: 'member', header: 'User', cell: (m) => (
+      <span className="flex items-center gap-3">
+        <UserAvatar name={m.profile?.full_name || m.profile?.email || 'User'} size="sm" tone="light" />
+        <span className="min-w-0">
+          <span className="block truncate font-medium text-deep">{m.profile?.full_name || 'Unnamed user'}</span>
+          <span className="block truncate text-[13px] text-muted">{m.profile?.email || 'No email available'}</span>
+        </span>
+      </span>) },
+    { key: 'role', header: 'Role', cell: (m) => (m.role === 'admin' ? 'Admin' : 'Member') },
+    { key: 'status', header: 'Status', cell: (m) => <StatusBadge dot size="sm" variant={m.status === 'active' ? 'success' : m.status === 'pending' ? 'warning' : 'danger'} label={STATUS_LABEL[m.status]} /> },
+    { key: 'joined', header: 'Joined', cell: (m) => (m.joined_at ? new Date(m.joined_at).toLocaleDateString() : '—') },
+    { key: 'access', header: 'Access', align: 'right', cell: (m) => m.status === 'active'
+      ? <Button variant="outline" size="sm" disabled={busyId === m.id} onClick={() => setConfirmSuspend(m)} aria-label={`Suspend ${m.profile?.full_name || 'member'}`}>Suspend</Button>
+      : m.status === 'suspended'
+        ? <Button variant="outline" size="sm" disabled={busyId === m.id} onClick={() => void updateMember(m.id, { status: 'active' })} aria-label={`Reactivate ${m.profile?.full_name || 'member'}`}>Reactivate</Button>
+        : <span className="text-muted">—</span> },
+  ];
+
   const tabs = [
-    { id: 'members', label: 'Members', count: members.length, icon: <Users size={16} /> },
-    { id: 'requests', label: 'Join requests', count: requests.length, icon: <Mail size={16} /> },
-    { id: 'invitations', label: 'Invitations', icon: <UserPlus size={16} /> },
-    { id: 'add', label: 'Add existing user', icon: <Check size={16} /> },
+    { id: 'members', label: 'Members', count: members.length },
+    { id: 'invitations', label: 'Invitations' },
   ];
 
   return (
@@ -166,7 +160,7 @@ export default function Members() {
               <div className="min-w-[170px] rounded-md bg-white px-5 py-4 text-deep shadow-sm">
                 <p className="text-xs text-muted">Active members</p>
                 <p className="mt-1 text-3xl font-semibold">{loading ? '—' : activeCount}</p>
-                <p className="mt-1 text-xs text-muted">{requests.length} pending request{requests.length === 1 ? '' : 's'}</p>
+                <p className="mt-1 text-xs text-muted">{members.length} in total</p>
               </div>
             )}
           />
@@ -176,7 +170,7 @@ export default function Members() {
       <main className="mx-auto max-w-[1312px] space-y-6 px-6 py-8">
         {adminOrgs.length > 1 && (
           <label className="flex items-center gap-3 text-sm text-muted">Managing
-            <select className="rounded border border-line bg-white p-2 text-deep" value={orgId ?? ''} onChange={(e) => { setOrgId(Number(e.target.value)); setSearch(''); }}>
+            <select className="rounded border border-line bg-white p-2 text-deep" value={orgId ?? ''} onChange={(e) => { setOrgId(Number(e.target.value)); setSearch(''); setPage(1); }}>
               {adminOrgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           </label>
@@ -189,56 +183,52 @@ export default function Members() {
         ) : orgId && (
           <>
             {tab === 'members' && (
-              <section aria-label="Organisation members">
-                <div className="mb-3 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-                  <div><h2 className="font-serif text-2xl text-deep">Organisation members</h2><p className="mt-0.5 text-sm text-muted">People who have access to this library.</p></div>
-                  <div className="w-full sm:w-72"><SearchBar placeholder="Search members..." value={search} onChange={setSearch} className="text-xs" /></div>
+              <div className="space-y-8">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-xl border border-line bg-white p-5 shadow-sm"><StatDisplay label="Total members" value={loading ? '—' : members.length} supporting="Everyone with a membership" /></div>
+                  <div className="rounded-xl border border-line bg-white p-5 shadow-sm"><StatDisplay label="Active" value={loading ? '—' : activeCount} supporting="Can use the library now" /></div>
+                  <div className="rounded-xl border border-line bg-white p-5 shadow-sm"><StatDisplay label="Administrators" value={loading ? '—' : adminCount} supporting="Can manage this organisation" /></div>
+                  <div className="rounded-xl border border-line bg-white p-5 shadow-sm"><StatDisplay label="Suspended" value={loading ? '—' : suspendedCount} supporting="Access paused" /></div>
                 </div>
-                <div className="overflow-hidden rounded-md border border-line bg-white shadow-sm">
-                  {loading ? <p className="p-4 text-center text-xs text-muted">Loading memberships…</p> : filteredMembers.length === 0 ? (
-                    <div className="p-6 text-center"><UserPlus className="mx-auto text-brand" /><h3 className="mt-2 text-sm font-semibold">No members found</h3><p className="mt-1 text-xs text-muted">Invite people or add existing users from the other tabs.</p></div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[620px] border-collapse text-left">
-                        <caption className="sr-only">Organisation members</caption>
-                        <thead className="bg-deep text-[10px] uppercase tracking-[0.12em] text-white">
-                          <tr><th className="px-2.5 py-2 font-semibold">Member</th><th className="px-2.5 py-2 font-semibold">Role</th><th className="px-2.5 py-2 font-semibold">Status</th><th className="px-2.5 py-2 font-semibold">Joined</th><th className="px-2.5 py-2 text-right font-semibold">Actions</th></tr>
-                        </thead>
-                        <tbody>
-                          {filteredMembers.map((row) => (
-                            <tr key={row.id} className="border-t border-line text-xs text-deep">
-                              <td className="px-2.5 py-2"><div className="flex items-center gap-2"><div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-deep text-[11px] font-bold text-white">{row.profile?.full_name?.charAt(0)?.toUpperCase() || 'U'}</div><div className="min-w-0"><p className="truncate font-semibold">{row.profile?.full_name || 'Unnamed user'}</p><p className="truncate text-[10px] text-muted">{row.profile?.email || 'No email available'}</p></div></div></td>
-                              <td className="px-2.5 py-2"><span className="inline-flex items-center gap-1.5">{row.role === 'admin' ? <Shield size={13} className="text-brand" /> : <UserPlus size={13} className="text-muted" />}{row.role === 'end_user' ? 'Member' : 'Admin'}</span></td>
-                              <td className="px-2.5 py-2"><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-semibold uppercase tracking-wide ${row.status === 'active' ? 'bg-emerald-50 text-emerald-700' : row.status === 'pending' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}><span className="mr-1">●</span>{row.status}</span></td>
-                              <td className="whitespace-nowrap px-2.5 py-2 text-[11px] text-muted">{row.joined_at ? new Date(row.joined_at).toLocaleDateString() : '—'}</td>
-                              <td className="px-2.5 py-2 text-right">{row.status === 'active' ? <Button size="sm" variant="outline" className="px-2.5 py-1 text-[10px]" disabled={busyId === row.id} onClick={() => setConfirmSuspend(row)}>Suspend</Button> : row.status === 'suspended' ? <Button size="sm" variant="outline" className="px-2.5 py-1 text-[10px]" disabled={busyId === row.id} onClick={() => void updateMember(row.id, { status: 'active' })}>Reactivate</Button> : <span className="text-[10px] text-muted">—</span>}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </section>
-            )}
 
-            {tab === 'requests' && (
-              <section aria-label="Join requests" className="space-y-3">
-                <div><h2 className="font-serif text-2xl text-deep">Join requests</h2><p className="mt-0.5 text-sm text-muted">People who asked to join {orgName}.</p></div>
-                {requests.length === 0 ? <p className="rounded-md border border-line bg-white p-6 text-center text-sm text-muted">No pending join requests.</p> : requests.map((req) => (
-                  <div key={req.id} className="flex flex-col gap-3 rounded-lg border border-line bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-                    <div><p className="font-semibold text-deep">{req.profile?.full_name || 'Unknown user'}</p><p className="text-[14px] text-muted">{req.profile?.email}</p></div>
-                    <div className="flex gap-2">
-                      <Button size="sm" leftIcon={<Check size={14} />} onClick={() => void approveRequest(req)} loading={busyId === req.id}>Approve</Button>
-                      <Button size="sm" variant="danger" leftIcon={<X size={14} />} onClick={() => void denyRequest(req)} disabled={busyId === req.id}>Deny</Button>
-                    </div>
+                <section aria-labelledby="manage-users" className="space-y-4">
+                  <SectionHeader
+                    title={<span id="manage-users">Manage users</span>}
+                    description="Search your community and suspend access when someone should pause."
+                    actions={<Button variant="outline" size="sm" leftIcon={<UserPlus size={14} aria-hidden />} onClick={() => setTab('invitations')}>Invite people</Button>}
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <TabNavigation
+                      aria-label="Filter members by status"
+                      variant="pill"
+                      activeId={filter}
+                      onChange={(id) => { setFilter(id as StatusFilter); setPage(1); }}
+                      tabs={[{ id: 'all', label: 'All members', count: members.length }, { id: 'active', label: 'Active', count: activeCount }, { id: 'suspended', label: 'Suspended', count: suspendedCount }]}
+                    />
+                    <SearchBar appearance="raised" placeholder="Search by name or email" value={search} onChange={(v) => { setSearch(v); setPage(1); }} className="w-full border border-line sm:w-72" />
                   </div>
-                ))}
-              </section>
+                  <div className="rounded-xl border border-line bg-white px-5 pb-4 pt-2 shadow-sm">
+                    {loading ? <p className="py-6 text-center text-muted" role="status">Loading memberships…</p> : (
+                      <>
+                        <DataTable
+                          caption="Organisation members"
+                          columns={columns}
+                          rows={pageRows}
+                          getRowKey={(r) => r.id}
+                          emptyState={<EmptyState title="No members found" description={search || filter !== 'all' ? 'Try a different name, email or filter.' : 'Invite people from the Invitations tab.'} />}
+                        />
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[14px] text-muted">
+                          <p>Showing {from}–{to} of {filteredMembers.length} members</p>
+                          <Pagination page={page} totalItems={filteredMembers.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </section>
+              </div>
             )}
 
             {tab === 'invitations' && <InvitationAdmin organisationId={orgId} organisationName={orgName} />}
-            {tab === 'add' && <ExistingUserAdd organisationId={orgId} organisationName={orgName} onAdded={(message) => { setToast({ message, variant: 'success' }); void loadData(); }} />}
           </>
         )}
       </main>
