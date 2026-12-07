@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Accessibility,
   AlignLeft,
@@ -73,15 +74,19 @@ const selectClass =
 const sectionClass = "border-b border-[#DBE9E5] py-5 last:border-b-0";
 
 export function ReaderSettingsPanel({
-  prefs,
+  prefs: savedPrefs,
   onUpdate,
   onClose,
 }: ReaderSettingsPanelProps) {
+  // Changes are made to a local draft and only applied to the reader when
+  // "Done" is pressed. Closing with the X or the backdrop discards them.
+  const [prefs, setPrefs] = useState<Preferences>(savedPrefs);
+
   const updateReading = <K extends keyof Preferences["reading"]>(
     key: K,
     value: Preferences["reading"][K],
   ) => {
-    onUpdate((current) => ({
+    setPrefs((current) => ({
       ...current,
       reading: {
         ...current.reading,
@@ -94,7 +99,7 @@ export function ReaderSettingsPanel({
     key: K,
     value: Preferences["accessibility"][K],
   ) => {
-    onUpdate((current) => ({
+    setPrefs((current) => ({
       ...current,
       accessibility: {
         ...current.accessibility,
@@ -104,11 +109,20 @@ export function ReaderSettingsPanel({
   };
 
   const resetReadingSettings = () => {
-    onUpdate((current) => ({
+    setPrefs((current) => ({
       ...current,
       reading: { ...DEFAULT_PREFERENCES.reading },
       accessibility: { ...DEFAULT_PREFERENCES.accessibility },
     }));
+  };
+
+  const applyAndClose = () => {
+    onUpdate((current) => ({
+      ...current,
+      reading: { ...prefs.reading },
+      accessibility: { ...prefs.accessibility },
+    }));
+    onClose();
   };
 
   return (
@@ -469,7 +483,15 @@ export function ReaderSettingsPanel({
         </div>
 
         {/* Footer */}
-        <footer className="flex items-center justify-between gap-3 border-t border-[#DBE9E5] bg-white px-5 py-4">
+        <footer className="flex items-center justify-start gap-3 border-t border-[#DBE9E5] bg-white px-5 py-4">
+          <button
+            type="button"
+            onClick={applyAndClose}
+            className="rounded-lg bg-[#0B7A63] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#096653]"
+          >
+            Done
+          </button>
+
           <button
             type="button"
             onClick={resetReadingSettings}
@@ -477,14 +499,6 @@ export function ReaderSettingsPanel({
           >
             <RotateCcw size={15} aria-hidden />
             Reset settings
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-[#0B7A63] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#096653]"
-          >
-            Done
           </button>
         </footer>
       </aside>
