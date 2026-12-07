@@ -9,8 +9,8 @@ import { Button } from '../../components/shared/buttons/Button'
 import { Alert } from '../../components/shared/feedback/Alert'
 
 import { supabase } from '../../services/supabase'
-import {
 import { friendlyPasswordError } from '../../utils/passwordMessage'
+import {
   invitationMessage,
   normaliseInvitationCode,
   readPendingInvitation,
