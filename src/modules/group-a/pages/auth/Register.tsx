@@ -10,7 +10,6 @@ import { Alert } from '../../components/shared/feedback/Alert'
 
 import { supabase } from '../../services/supabase'
 import {
-  clearPendingInvitation,
   invitationMessage,
   normaliseInvitationCode,
   readPendingInvitation,
@@ -27,7 +26,7 @@ function Register() {
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
 
-  // Optional invitation code: typed in by hand, or carried over from an invitation link.
+  // Required invitation code: typed in by hand, or carried over from an invitation link.
   const [searchParams] = useSearchParams()
   const [invitationCode, setInvitationCode] = useState(
     () => normaliseInvitationCode(searchParams.get('code') ?? '') || readPendingInvitation()?.code || ''
@@ -36,7 +35,7 @@ function Register() {
   const [invitationError, setInvitationError] = useState('')
   const [checkingCode, setCheckingCode] = useState(false)
 
-  /** Returns true when the code is empty or valid; shows the organisation or the reason otherwise. */
+  /** Returns true when the code is valid (an empty field passes here; submit rejects it separately); shows the organisation or the reason otherwise. */
   const checkInvitation = async (value: string): Promise<boolean> => {
     const code = normaliseInvitationCode(value)
     setInvitationOrg('')
@@ -71,6 +70,12 @@ function Register() {
     setErrorMessage('')
     setSuccessMessage('')
 
+    if (!normaliseInvitationCode(invitationCode)) {
+      setInvitationError('An invitation code is required to create an account.')
+      setErrorMessage('Please enter the invitation code you received from your organisation.')
+      return
+    }
+
     if (password !== confirmPassword) {
       setErrorMessage('Your passwords do not match.')
       return
@@ -84,13 +89,11 @@ function Register() {
     setLoading(true)
 
     try {
-      // An entered code must be usable; clearing the field registers normally without an invitation.
+      // The invitation code is required and must be usable.
       const code = normaliseInvitationCode(invitationCode)
-      if (code) {
-        if (!(await checkInvitation(code))) {
-          setErrorMessage('Please correct or remove the invitation code to continue.')
-          return
-        }
+      if (!(await checkInvitation(code))) {
+        setErrorMessage('Please enter a valid invitation code to continue.')
+        return
       }
 
       const { data, error } = await supabase.auth.signUp({
@@ -115,14 +118,11 @@ function Register() {
       }
 
       // Keep the invitation until it is accepted: login / the join page pick it up from here.
-      if (code) savePendingInvitation(code)
-      else clearPendingInvitation()
+      savePendingInvitation(code)
 
       if (data.user && !data.session) {
         setSuccessMessage(
-          code
-            ? 'Registration successful! Please check your email to verify your account, then log in to join your organisation.'
-            : 'Registration successful! Please check your email to verify your account.'
+          'Registration successful! Please check your email to verify your account, then log in to join your organisation.'
         )
       } else {
         setSuccessMessage(
@@ -198,12 +198,14 @@ function Register() {
 
         <div className="mb-5">
           <label htmlFor="invitationCode" className="mb-2 block text-base font-medium text-deep">
-            Invitation code <span className="font-normal text-muted">(optional)</span>
+            Invitation code <span className="text-rose-700" aria-hidden="true">*</span>
           </label>
           <div className="flex gap-2">
             <input
               id="invitationCode"
               name="invitationCode"
+              required
+              aria-required="true"
               type="text"
               autoComplete="off"
               spellCheck={false}

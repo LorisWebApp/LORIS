@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, Check, Clock, X } from 'lucide-react';
+import { Check, ClipboardList, Clock, X } from 'lucide-react';
 import { Button, ConfirmationDialog, Modal, SearchBar } from '../../modules/group-b/shared';
+import { PlatformHero, STATUS_TONE, initials, typeTone } from './PlatformHero';
 import { decideOrganisationRequest, getPlatformDashboard, sendOrganisationDecisionEmail, sendOrganisationDetailsRequestEmail, type PlatformDashboardData } from '../../services/platform.service';
 
 type RequestRow = PlatformDashboardData['requests'][number];
@@ -33,8 +34,8 @@ function locationLabel(request: RequestRow): string {
 function DetailField({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="min-w-0">
-      <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted">{label}</p>
-      <p className="mt-1 break-words text-base text-deep">{field(value)}</p>
+      <p className="text-sm text-muted">{label}</p>
+      <p className="mt-0.5 break-words text-lg text-deep">{field(value)}</p>
     </div>
   );
 }
@@ -201,96 +202,102 @@ export default function OrganisationRequestReview() {
   }
 
   const tabLabel = (tab: HistoryFilter) => `${tab === 'all' ? 'All' : tab === 'pending' ? 'Pending' : 'Reviewed'} (${counts[tab]})`;
-  const badge = (status: RequestRow['status']) => status === 'pending' ? 'bg-amber-50 text-amber-700' : status === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700';
+  const badge = (status: RequestRow['status']) => STATUS_TONE[status].badge;
   const busy = selectedRequest ? busyId === selectedRequest.id : false;
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-10">
-      <header>
-        <p className="text-sm font-semibold uppercase tracking-[.16em] text-brand">Platform management</p>
-        <h1 className="mt-2 text-4xl font-semibold text-deep">Organisation requests</h1>
-        <p className="mt-2 text-muted">Review applications from organisations that want to join LORIS.</p>
-      </header>
+    <div className="min-h-screen bg-mint pb-16">
+      <PlatformHero
+        title="Organisation requests"
+        description="Review applications from organisations that want to join LORIS."
+        stats={[
+          { icon: <Clock size={22} />, label: 'Awaiting review', value: loading && !requests.length ? '—' : pendingTotal },
+          { icon: <Check size={22} />, label: 'Reviewed', value: loading && !requests.length ? '—' : reviewedTotal },
+          { icon: <ClipboardList size={22} />, label: 'All requests', value: loading && !requests.length ? '—' : requestTotal },
+        ]}
+      />
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[{ icon: <Clock size={20} />, label: 'Awaiting review', value: pendingTotal }, { icon: <Building2 size={20} />, label: 'Reviewed', value: reviewedTotal }, { icon: <Check size={20} />, label: 'All requests', value: requestTotal }].map((stat) => (
-          <div key={stat.label} className="flex items-center gap-4 rounded-xl border border-line bg-white p-5 shadow-sm">
-            <span className="grid size-11 place-items-center rounded-lg bg-mint text-brand-text">{stat.icon}</span>
-            <div><p className="text-sm text-muted">{stat.label}</p><p className="text-3xl font-semibold tabular-nums text-deep">{loading && !requests.length ? '—' : stat.value}</p></div>
-          </div>
-        ))}
-      </div>
+      <main className="mx-auto max-w-[1600px] space-y-6 px-4 py-8 sm:px-6 lg:px-10">
+        {error && !rejectingRequest && <div className="rounded-lg border border-rose-text/30 bg-rose-bg p-4 text-rose-text" role="alert">{error}</div>}
+        {notice && <div className="rounded-lg border border-brand/30 bg-badge/40 p-4 text-brand-text" role="status">{notice}</div>}
 
-      {error && !rejectingRequest && <div className="rounded-lg border border-rose-text/30 bg-rose-bg p-4 text-rose-text" role="alert">{error}</div>}
-      {notice && <div className="rounded-lg border border-line bg-mint p-4 text-brand-text" role="status">{notice}</div>}
-
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]">
-        <aside className="overflow-hidden rounded-xl border border-line bg-white shadow-sm" aria-label="Request list">
-          <div className="space-y-3 border-b border-line p-4">
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-mint p-1" role="tablist" aria-label="Filter requests">
-              {(['pending', 'reviewed', 'all'] as const).map((tab) => (
-                <button key={tab} type="button" role="tab" aria-selected={filter === tab} onClick={() => changeFilter(tab)} className={`rounded-md px-2 py-2 text-sm font-semibold transition ${filter === tab ? 'bg-white text-deep shadow-sm' : 'text-brand-text hover:bg-white/60'}`}>{tabLabel(tab)}</button>
-              ))}
-            </div>
-            <SearchBar placeholder="Search requests…" value={search} onChange={setSearch} />
-          </div>
-
-          <div className="max-h-[640px] divide-y divide-line overflow-y-auto">
-            {loading && !requests.length ? <p className="p-5 text-sm text-muted" role="status">Loading requests…</p>
-              : visibleRequests.length === 0 ? <p className="p-5 text-sm text-muted">No {filter === 'all' ? '' : `${filter} `}requests found.</p>
-              : visibleRequests.map((request) => {
-                const selected = request.id === selectedRequest?.id;
-                return (
-                  <button key={request.id} type="button" onClick={() => { setSelectedId(request.id); setDetailsRequestOpen(false); setDetailsMessage(''); setError(''); }} aria-pressed={selected} className={`block w-full border-l-4 p-4 text-left transition ${selected ? 'border-brand bg-mint-soft' : 'border-transparent hover:bg-mint-soft'}`}>
-                    <span className="flex items-start justify-between gap-3">
-                      <span className="min-w-0 font-semibold text-deep">{field(request.organisation_name)}</span>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge(request.status)}`}>{decisionLabel(request.status)}</span>
-                    </span>
-                    <span className="mt-1 block text-sm text-muted">{locationLabel(request)}</span>
-                    <span className="mt-1 block text-xs text-muted">{formatDateTime(request.created_at)}</span>
-                  </button>
-                );
-              })}
-          </div>
-
-          <footer className="border-t border-line p-4 text-sm text-muted">
-            <p>{loading ? 'Loading requests…' : `Showing ${visibleRequests.length} of ${requests.length} loaded`}</p>
-            {requestTotal > requests.length && (
-              <button type="button" disabled={loadingMore} onClick={() => void loadOlderRequests()} className="mt-2 font-semibold text-brand-text hover:underline disabled:opacity-60">{loadingMore ? 'Loading older requests…' : 'Load older requests →'}</button>
-            )}
-          </footer>
-        </aside>
-
-        <section className="overflow-hidden rounded-xl border border-line bg-white shadow-sm" aria-label="Selected organisation request">
-          {loading && !requests.length ? <p className="p-8 text-muted" role="status">Loading registration requests…</p> : selectedRequest ? (
-            <>
-              <header className="border-b border-line p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className={`rounded-full px-3 py-1 text-sm font-semibold ${badge(selectedRequest.status)}`}>{decisionLabel(selectedRequest.status)}</span>
-                  <span className="text-sm text-muted">Request #{selectedRequest.id.slice(0, 8)} · {formatDateTime(selectedRequest.created_at)}</span>
-                </div>
-                <h2 className="mt-4 text-3xl font-semibold text-deep">{field(selectedRequest.organisation_name)}</h2>
-                <p className="mt-1 text-sm text-muted">Organisation registration</p>
-              </header>
-
-              <div className="grid grid-cols-1 gap-x-8 gap-y-5 border-b border-line p-5 sm:grid-cols-2 sm:p-6">
-                <DetailField label="Email address" value={selectedRequest.email} />
-                <DetailField label="Organisation type" value={selectedRequest.type} />
-                <DetailField label="Country" value={selectedRequest.country} />
-                <DetailField label="Province / state" value={selectedRequest.province_state} />
-                <DetailField label="City / town" value={selectedRequest.city_town} />
-                <DetailField label="Postal code" value={selectedRequest.postal_code} />
-                <DetailField label="Submitted by" value={selectedRequest.submitted_by_name} />
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(320px,430px)_minmax(0,1fr)]">
+          <aside className="overflow-hidden rounded-xl border border-line bg-white shadow-sm" aria-label="Request list">
+            <div className="space-y-3 border-b border-line bg-mint-soft p-4">
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-mint p-1" role="tablist" aria-label="Filter requests">
+                {(['pending', 'reviewed', 'all'] as const).map((tab) => (
+                  <button key={tab} type="button" role="tab" aria-selected={filter === tab} onClick={() => changeFilter(tab)} className={`rounded-md px-2 py-2 text-sm font-semibold transition ${filter === tab ? 'bg-deep text-white shadow-sm' : 'text-brand-text hover:bg-white/70'}`}>{tabLabel(tab)}</button>
+                ))}
               </div>
+              <SearchBar placeholder="Search requests…" value={search} onChange={setSearch} />
+            </div>
 
-              {selectedRequest.status === 'pending' ? (
-                <div className="p-5 sm:p-6">
-                  <p className="mb-4 text-sm font-semibold text-deep">Decision</p>
-                  <div className="flex flex-wrap gap-3">
-                    <Button leftIcon={<Check size={16} />} disabled={busy} onClick={() => setAcceptingRequest(selectedRequest)}>Accept request</Button>
-                    <Button variant="danger" leftIcon={<X size={16} />} disabled={busy} onClick={() => { setRejectingRequest(selectedRequest); setRejectionReason(''); setError(''); }}>Reject request</Button>
-                    <Button variant="outline" disabled={busy} aria-expanded={detailsRequestOpen} aria-controls="details-request-form" onClick={() => { setDetailsRequestOpen((open) => !open); setError(''); }}>Ask for details</Button>
+            <div className="max-h-[640px] divide-y divide-line overflow-y-auto">
+              {loading && !requests.length ? <p className="p-5 text-sm text-muted" role="status">Loading requests…</p>
+                : visibleRequests.length === 0 ? <p className="p-5 text-sm text-muted">No {filter === 'all' ? '' : `${filter} `}requests found.</p>
+                : visibleRequests.map((request) => {
+                  const selected = request.id === selectedRequest?.id;
+                  const tone = typeTone(String(request.type ?? ''));
+                  return (
+                    <button key={request.id} type="button" onClick={() => { setSelectedId(request.id); setDetailsRequestOpen(false); setDetailsMessage(''); setError(''); }} aria-pressed={selected} className={`flex w-full items-start gap-3 border-l-[6px] p-4 text-left transition ${selected ? 'bg-badge/40' : 'bg-white hover:bg-mint-soft'}`} style={{ borderLeftColor: STATUS_TONE[request.status].spine }}>
+                      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-lg text-sm font-semibold text-white" style={{ backgroundColor: tone.spine }}>{initials(String(request.organisation_name ?? ''))}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-start justify-between gap-3">
+                          <span className="min-w-0 font-semibold text-deep">{field(request.organisation_name)}</span>
+                          <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge(request.status)}`}>{decisionLabel(request.status)}</span>
+                        </span>
+                        <span className="mt-1 block text-sm text-muted">{locationLabel(request)}</span>
+                        <span className="mt-0.5 block text-xs text-muted">{formatDateTime(request.created_at)}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+
+            <footer className="border-t border-line bg-mint-soft p-4 text-sm text-muted">
+              <p>{loading ? 'Loading requests…' : `Showing ${visibleRequests.length} of ${requests.length} loaded`}</p>
+              {requestTotal > requests.length && (
+                <button type="button" disabled={loadingMore} onClick={() => void loadOlderRequests()} className="mt-2 font-semibold text-brand-text hover:underline disabled:opacity-60">{loadingMore ? 'Loading older requests…' : 'Load older requests'}</button>
+              )}
+            </footer>
+          </aside>
+
+          <section className="overflow-hidden rounded-xl border border-line bg-white shadow-sm" aria-label="Selected organisation request">
+            {loading && !requests.length ? <p className="p-8 text-muted" role="status">Loading registration requests…</p> : selectedRequest ? (
+              <>
+                <header className="relative border-b border-line bg-mint-soft p-5 pl-8 sm:p-6 sm:pl-9">
+                  <span aria-hidden="true" className="absolute inset-y-0 left-0 w-2" style={{ backgroundColor: STATUS_TONE[selectedRequest.status].spine }} />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className={`rounded-full px-3 py-1 text-sm font-semibold ${badge(selectedRequest.status)}`}>{decisionLabel(selectedRequest.status)}</span>
+                    <span className="text-sm text-muted">Request #{selectedRequest.id.slice(0, 8)} · {formatDateTime(selectedRequest.created_at)}</span>
                   </div>
+                  <div className="mt-4 flex items-center gap-4">
+                    <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-xl text-xl font-semibold text-white" style={{ backgroundColor: typeTone(String(selectedRequest.type ?? '')).spine }}>{initials(String(selectedRequest.organisation_name ?? ''))}</span>
+                    <div className="min-w-0">
+                      <h2 className="break-words text-3xl font-semibold text-deep">{field(selectedRequest.organisation_name)}</h2>
+                      <p className="mt-0.5 text-sm text-muted">Organisation registration</p>
+                    </div>
+                  </div>
+                </header>
+
+                <div className="grid grid-cols-1 gap-x-8 gap-y-5 border-b border-line p-5 sm:grid-cols-2 sm:p-6">
+                  <DetailField label="Email address" value={selectedRequest.email} />
+                  <DetailField label="Organisation type" value={selectedRequest.type} />
+                  <DetailField label="Country" value={selectedRequest.country} />
+                  <DetailField label="Province / state" value={selectedRequest.province_state} />
+                  <DetailField label="City / town" value={selectedRequest.city_town} />
+                  <DetailField label="Postal code" value={selectedRequest.postal_code} />
+                  <DetailField label="Submitted by" value={selectedRequest.submitted_by_name} />
+                </div>
+
+                {selectedRequest.status === 'pending' ? (
+                  <div className="bg-amber-50/60 p-5 sm:p-6">
+                    <p className="mb-4 text-lg font-semibold text-deep">Your decision</p>
+                    <div className="flex flex-wrap gap-3">
+                      <Button leftIcon={<Check size={16} />} disabled={busy} onClick={() => setAcceptingRequest(selectedRequest)}>Accept request</Button>
+                      <Button variant="danger" leftIcon={<X size={16} />} disabled={busy} onClick={() => { setRejectingRequest(selectedRequest); setRejectionReason(''); setError(''); }}>Reject request</Button>
+                      <Button variant="outline" disabled={busy} aria-expanded={detailsRequestOpen} aria-controls="details-request-form" onClick={() => { setDetailsRequestOpen((open) => !open); setError(''); }}>Ask for details</Button>
+                    </div>
                   {detailsRequestOpen && (
                     <form id="details-request-form" className="mt-5 max-w-2xl space-y-3 rounded-lg border border-line bg-mint-soft p-4" onSubmit={(event) => { event.preventDefault(); void requestMoreDetails(selectedRequest); }}>
                       <label htmlFor="details-request-message" className="block text-sm font-medium text-deep">What information should the applicant provide?</label>
@@ -304,10 +311,10 @@ export default function OrganisationRequestReview() {
                   )}
                 </div>
               ) : (
-                <div className="space-y-3 p-5 sm:p-6" aria-live="polite">
+                <div className="space-y-3 p-5 sm:p-6" aria-live="polite" style={{ backgroundColor: selectedRequest.status === 'approved' ? '#ecf8f3' : '#fdf1f1' }}>
                   <p className={`font-semibold ${selectedRequest.status === 'approved' ? 'text-emerald-700' : 'text-rose-700'}`}>Decision: {decisionLabel(selectedRequest.status)}</p>
                   <p className="text-sm text-muted">Reviewed {formatDateTime(selectedRequest.reviewed_at)}</p>
-                  {selectedRequest.review_notes && <div><p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted">{selectedRequest.status === 'rejected' ? 'Reason for rejection' : 'Review notes'}</p><p className="mt-1 whitespace-pre-wrap text-deep">{selectedRequest.review_notes}</p></div>}
+                  {selectedRequest.review_notes && <div><p className="text-sm text-muted">{selectedRequest.status === 'rejected' ? 'Reason for rejection' : 'Review notes'}</p><p className="mt-1 whitespace-pre-wrap text-deep">{selectedRequest.review_notes}</p></div>}
                 </div>
               )}
 
@@ -335,6 +342,7 @@ export default function OrganisationRequestReview() {
           )}
         </section>
       </div>
+      </main>
 
       <ConfirmationDialog
         open={!!acceptingRequest}
