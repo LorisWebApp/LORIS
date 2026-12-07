@@ -10,6 +10,7 @@ import { Alert } from '../../components/shared/feedback/Alert'
 
 import { supabase } from '../../services/supabase'
 import {
+import { friendlyPasswordError } from '../../utils/passwordMessage'
   invitationMessage,
   normaliseInvitationCode,
   readPendingInvitation,
@@ -136,7 +137,7 @@ function Register() {
       setConfirmPassword('')
     } catch (error) {
       if (error instanceof Error) {
-        setErrorMessage(error.message)
+        setErrorMessage(friendlyPasswordError(error.message))
       } else {
         setErrorMessage('Registration failed. Please try again.')
       }
