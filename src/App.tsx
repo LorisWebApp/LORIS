@@ -17,6 +17,7 @@ import Members from './modules/group-b/pages/Members';
 import UploadMaterial from './modules/group-b/pages/UploadMaterial';
 import Dashboard from './modules/group-c/pages/user/Dashboard';
 import Favourites from './modules/group-c/pages/user/Favourites';
+import ReadingHistory from './modules/group-c/pages/user/ReadingHistory';
 import NotesAndBookmarks from './modules/group-c/pages/user/NotesAndBookmarks';
 import Profile from './modules/group-c/pages/user/Profile';
 import Settings from './modules/group-c/pages/user/Settings';
@@ -440,6 +441,7 @@ export default function App() {
       <Route path="/material/:id" element={<MaterialDetails />} />
       <Route path="/user/my-library" element={<RequireRole role="end_user"><OfflineActionsProvider><Favourites /></OfflineActionsProvider></RequireRole>} />
       <Route path="/user/favourites" element={<RequireRole role="end_user"><OfflineActionsProvider><Favourites /></OfflineActionsProvider></RequireRole>} />
+      <Route path="/user/history" element={<RequireRole role="end_user"><ReadingHistory /></RequireRole>} />
       <Route path="/user/notes-bookmarks" element={<RequireRole role="end_user"><NotesAndBookmarks /></RequireRole>} />
       <Route path="/user/profile" element={<RequireRole role="end_user"><Profile /></RequireRole>} />
       <Route path="/user/settings" element={<RequireRole role="end_user"><Settings /></RequireRole>} />

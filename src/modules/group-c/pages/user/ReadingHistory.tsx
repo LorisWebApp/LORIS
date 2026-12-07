@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
+<<<<<<< HEAD
 import { ArrowLeft, BookOpen, Clock3 } from "lucide-react";
+=======
+import { ArrowLeft, BookOpen, Clock3, Trash2 } from "lucide-react";
+>>>>>>> 0d9642b (k)
 import { Link } from "react-router-dom";
 
 import {
@@ -32,6 +36,11 @@ export function ReadingHistory() {
   const [items, setItems] = useState<ReadingHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+<<<<<<< HEAD
+=======
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
+>>>>>>> 0d9642b (k)
 
   const loadHistory = async () => {
     try {
@@ -58,6 +67,30 @@ export function ReadingHistory() {
     void loadHistory();
   }, []);
 
+<<<<<<< HEAD
+=======
+  const removeEntry = async (materialId: string) => {
+    try {
+      setBusy(true); setActionError("");
+      await readingProgressService.removeHistoryEntry(materialId);
+      setItems((current) => current.filter((item) => item.materialId !== materialId));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not remove this history entry.");
+    } finally { setBusy(false); }
+  };
+
+  const clearAll = async () => {
+    if (!window.confirm("Clear your entire reading history? This will not delete any library materials.")) return;
+    try {
+      setBusy(true); setActionError("");
+      await readingProgressService.clearHistory();
+      setItems([]);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not clear your reading history.");
+    } finally { setBusy(false); }
+  };
+
+>>>>>>> 0d9642b (k)
   return (
     <main className="mx-auto min-h-screen w-full max-w-[1100px] px-4 py-8 sm:px-6 lg:px-8">
       <Link
@@ -80,6 +113,11 @@ export function ReadingHistory() {
         <p className="mt-2 text-sm text-muted">
           Pick up where you left off with your recently opened materials.
         </p>
+<<<<<<< HEAD
+=======
+        {items.length > 0 && <Button variant="outline" size="sm" disabled={busy} onClick={() => void clearAll()} className="mt-4">Clear history</Button>}
+        {actionError && <p role="alert" className="mt-3 text-sm text-red-600">{actionError}</p>}
+>>>>>>> 0d9642b (k)
       </div>
 
       {loading && (
@@ -211,6 +249,10 @@ export function ReadingHistory() {
                 >
                   {item.completed ? "Read again" : "Continue reading"}
                 </Button>
+<<<<<<< HEAD
+=======
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void removeEntry(item.materialId)} className="mt-2"><Trash2 size={14} /> Remove</Button>
+>>>>>>> 0d9642b (k)
               </div>
             </article>
           ))}

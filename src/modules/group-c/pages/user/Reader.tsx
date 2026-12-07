@@ -255,6 +255,10 @@ function MediaPlayerScreen({
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
+<<<<<<< HEAD
+=======
+  const [playbackRate, setPlaybackRate] = useState(1);
+>>>>>>> 0d9642b (k)
 
   const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement>(null);
 
@@ -349,7 +353,12 @@ function MediaPlayerScreen({
 
     media.volume = volume;
     media.muted = muted;
+<<<<<<< HEAD
   }, [volume, muted]);
+=======
+    media.playbackRate = playbackRate;
+  }, [volume, muted, playbackRate]);
+>>>>>>> 0d9642b (k)
 
   const formatTime = (seconds: number) => {
     if (!Number.isFinite(seconds)) return "0:00";
@@ -529,9 +538,15 @@ function MediaPlayerScreen({
                 <div className="flex items-center justify-center gap-6">
                   <button
                     type="button"
+<<<<<<< HEAD
                     onClick={() => skip(-15)}
                     className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
                     aria-label="Rewind 15 seconds"
+=======
+                    onClick={() => skip(-10)}
+                    className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
+                    aria-label="Rewind 10 seconds"
+>>>>>>> 0d9642b (k)
                   >
                     -15s
                   </button>
@@ -547,14 +562,29 @@ function MediaPlayerScreen({
 
                   <button
                     type="button"
+<<<<<<< HEAD
                     onClick={() => skip(15)}
                     className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
                     aria-label="Forward 15 seconds"
+=======
+                    onClick={() => skip(10)}
+                    className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
+                    aria-label="Forward 10 seconds"
+>>>>>>> 0d9642b (k)
                   >
                     +15s
                   </button>
                 </div>
 
+<<<<<<< HEAD
+=======
+                <div className="mt-5 flex items-center justify-center gap-3 text-sm text-[#092F2C]">
+                  <label htmlFor="audio-playback-speed">Playback speed</label>
+                  <select id="audio-playback-speed" value={playbackRate} onChange={(event) => setPlaybackRate(Number(event.target.value))} className="rounded-lg border border-[#DBE9E5] bg-white px-3 py-2">
+                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => <option key={rate} value={rate}>{rate}x</option>)}
+                  </select>
+                </div>
+>>>>>>> 0d9642b (k)
                 <div className="mt-8 flex items-center gap-3">
                   <button
                     type="button"
@@ -763,6 +793,23 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
                 Try again
               </Button>
 
+<<<<<<< HEAD
+=======
+              {/selectable text/i.test(reader.error) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  to={
+                    online
+                      ? `/material/${encodeURIComponent(materialId)}`
+                      : `/offline-viewer/${encodeURIComponent(materialId)}`
+                  }
+                >
+                  View pages
+                </Button>
+              )}
+
+>>>>>>> 0d9642b (k)
               <Button size="sm" variant="text" to={USER_ROUTES.favourites}>
                 Back to library
               </Button>

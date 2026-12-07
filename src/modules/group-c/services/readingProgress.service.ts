@@ -205,6 +205,30 @@ export const readingProgressService = {
       });
   },
 
+<<<<<<< HEAD
+=======
+  /** Removes only the authenticated user's progress row, never the material. */
+  async removeHistoryEntry(materialId: string): Promise<void> {
+    const userId = await currentUserId();
+    const { error } = await supabase
+      .from("reading_progress")
+      .delete()
+      .eq("user_id", userId)
+      .eq("material_id", materialId);
+    if (error) throw error;
+  },
+
+  /** Clears only the authenticated user's reading progress. */
+  async clearHistory(): Promise<void> {
+    const userId = await currentUserId();
+    const { error } = await supabase
+      .from("reading_progress")
+      .delete()
+      .eq("user_id", userId);
+    if (error) throw error;
+  },
+
+>>>>>>> 0d9642b (k)
   /**
    * Saves to IndexedDB first, then syncs when online.
    */
