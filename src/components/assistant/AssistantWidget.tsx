@@ -23,7 +23,7 @@ function AssistantBubble({ hidden, onOpen, buttonRef }: { hidden: boolean; onOpe
       aria-haspopup="dialog"
       title="Ask the Library Assistant"
       tabIndex={hidden ? -1 : 0}
-      className={`fixed left-4 z-80 grid size-13 place-items-center rounded-full bg-deep text-white shadow-[0_4px_14px_rgba(9,47,44,0.28)] transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-ink hover:shadow-[0_8px_20px_rgba(9,47,44,0.32)] active:translate-y-0 motion-reduce:transition-none bottom-[calc(76px+env(safe-area-inset-bottom))] lg:bottom-6 lg:left-6 lg:size-14 ${hidden ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'}`}
+      className={`fixed right-4 z-80 grid size-13 place-items-center rounded-full bg-deep text-white shadow-[0_4px_14px_rgba(9,47,44,0.28)] transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-ink hover:shadow-[0_8px_20px_rgba(9,47,44,0.32)] active:translate-y-0 motion-reduce:transition-none bottom-[calc(76px+env(safe-area-inset-bottom))] lg:bottom-6 lg:right-6 lg:size-14 ${hidden ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'}`}
     >
       <Bot size={22} aria-hidden />
       <i className="absolute right-0.5 top-0.5 size-3 rounded-full border-2 border-deep bg-badge" aria-hidden />
@@ -123,9 +123,9 @@ export function AssistantWidget() {
         aria-label="Library Assistant"
         aria-modal="false"
         inert={!open}
-        className={`fixed z-91 flex flex-col overflow-hidden border-line bg-page/95 backdrop-blur-xl origin-bottom-left transition duration-200 ease-out motion-reduce:transition-none
+        className={`fixed z-91 flex flex-col overflow-hidden border-line bg-page/95 backdrop-blur-xl origin-bottom-right transition duration-200 ease-out motion-reduce:transition-none
           inset-0 h-dvh
-          sm:inset-auto sm:bottom-6 sm:left-6 sm:h-[min(600px,calc(100dvh-3rem))] sm:w-[min(440px,calc(100vw-3rem))] sm:border sm:shadow-[0_16px_48px_rgba(9,47,44,0.22)]
+          sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(600px,calc(100dvh-3rem))] sm:w-[min(440px,calc(100vw-3rem))] sm:border sm:shadow-[0_16px_48px_rgba(9,47,44,0.22)]
           lg:w-[clamp(420px,33vw,600px)]
           ${open ? 'translate-y-0 scale-100 opacity-100' : 'pointer-events-none translate-y-4 scale-95 opacity-0'}`}
       >
