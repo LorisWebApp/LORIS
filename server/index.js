@@ -330,11 +330,7 @@ function invitationResponse(row) {
 
 function newInvitationCode() {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-<<<<<<< Updated upstream
-  const part = () => Array.from({ length: 3 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
-=======
   const part = () => Array.from({ length: 4 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
->>>>>>> Stashed changes
   return `LORIS-${part()}-${part()}-${part()}`;
 }
 
@@ -369,22 +365,14 @@ app.get('/api/organisation/invitation-codes', authenticate, requireOrganisationA
     const status = String(req.query.status || 'all');
     const search = String(req.query.search || '').trim().toUpperCase();
     let items = (rows || []).map(invitationResponse);
-<<<<<<< Updated upstream
-=======
     const counts = { all: items.length, active: 0, expired: 0, exhausted: 0, revoked: 0 };
     for (const item of items) counts[item.status] += 1;
->>>>>>> Stashed changes
     if (status !== 'all') items = items.filter((item) => item.status === status);
     if (search) items = items.filter((item) => item.code.includes(search));
     const total = items.length;
     const page = Math.max(1, Number(req.query.page) || 1);
-<<<<<<< Updated upstream
-    const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 20));
-    return res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total });
-=======
     const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 50));
     return res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total, counts });
->>>>>>> Stashed changes
   } catch (error) {
     console.error('Invitation listing failed:', error.message);
     return res.status(503).json({ error: 'Could not load invitations.' });
@@ -403,19 +391,11 @@ app.post('/api/organisation/invitation-codes/:id/revoke', authenticate, requireO
   }
 });
 
-<<<<<<< Updated upstream
-app.get('/api/organisation/users/search', authenticate, requireOrganisationAdmin, async (req, res) => {
-  const search = String(req.query.q || '').trim().toLowerCase();
-  if (search.length < 3 || search.length > 254) return res.status(400).json({ error: 'Enter at least 3 characters to search.' });
-  try {
-    const query = new URLSearchParams({ select: 'id,full_name,email', email: `ilike.*${search.replace(/[,*()]/g, '')}*`, limit: '20' });
-=======
 app.get('/api/organisation/users/search', rateLimit({ limit: 30, keyPrefix: 'org-user-search' }), authenticate, requireOrganisationAdmin, async (req, res) => {
   const search = String(req.query.q || '').trim().toLowerCase();
   if (search.length < 3 || search.length > 254) return res.status(400).json({ error: 'Enter at least 3 characters to search.' });
   try {
     const query = new URLSearchParams({ select: 'id,full_name,email', email: `ilike.*${search.replace(/[,*()%\\]/g, '')}*`, platform_role: 'neq.platform_manager', limit: '20' });
->>>>>>> Stashed changes
     const profiles = await supabaseRest(`Profiles?${query}`);
     const memberships = await supabaseRest(`Memberships?select=user_id&organisation_id=eq.${req.organisationId}`);
     const existing = new Set((memberships || []).map((item) => item.user_id));
@@ -426,15 +406,6 @@ app.get('/api/organisation/users/search', rateLimit({ limit: 30, keyPrefix: 'org
   }
 });
 
-<<<<<<< Updated upstream
-app.post('/api/organisation/members', authenticate, requireOrganisationAdmin, async (req, res) => {
-  const { userId, role } = req.body || {};
-  if (typeof userId !== 'string' || !userId || !['admin', 'end_user'].includes(role)) return res.status(400).json({ error: 'Provide an existing user and a valid organisation role.' });
-  try {
-    const profileQuery = new URLSearchParams({ select: 'id', id: `eq.${userId}`, limit: '1' });
-    const profiles = await supabaseRest(`Profiles?${profileQuery}`);
-    if (!profiles?.length) return res.status(404).json({ error: 'User not found.' });
-=======
 app.post('/api/organisation/members', rateLimit({ limit: 30, keyPrefix: 'org-member-add' }), authenticate, requireOrganisationAdmin, async (req, res) => {
   const { userId, role } = req.body || {};
   if (typeof userId !== 'string' || !userId || !['admin', 'end_user'].includes(role)) return res.status(400).json({ error: 'Provide an existing user and a valid organisation role.' });
@@ -443,7 +414,6 @@ app.post('/api/organisation/members', rateLimit({ limit: 30, keyPrefix: 'org-mem
     const profiles = await supabaseRest(`Profiles?${profileQuery}`);
     if (!profiles?.length) return res.status(404).json({ error: 'User not found.' });
     if (profiles[0].platform_role === 'platform_manager') return res.status(403).json({ error: 'Platform managers cannot be added to an organisation.' });
->>>>>>> Stashed changes
     const dupe = await supabaseRest(`Memberships?select=id&user_id=eq.${encodeURIComponent(userId)}&organisation_id=eq.${req.organisationId}&limit=1`);
     if (dupe?.length) return res.status(409).json({ error: 'This user is already connected to the organisation.' });
     const rows = await supabaseRest('Memberships', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ user_id: userId, organisation_id: Number(req.organisationId), role, status: 'active' }) });
