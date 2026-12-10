@@ -763,20 +763,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
                 Try again
               </Button>
 
-              {/selectable text/i.test(reader.error) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  to={
-                    online
-                      ? `/material/${encodeURIComponent(materialId)}`
-                      : `/offline-viewer/${encodeURIComponent(materialId)}`
-                  }
-                >
-                  View pages
-                </Button>
-              )}
-
               <Button size="sm" variant="text" to={USER_ROUTES.favourites}>
                 Back to library
               </Button>
