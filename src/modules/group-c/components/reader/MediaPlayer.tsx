@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import {
   ArrowLeft,
   AlertCircle,
@@ -139,6 +140,34 @@ export function MediaPlayer({
       setCurrentTime(media.currentTime);
     }
   }, []);
+=======
+import { useRef, useState } from "react";
+
+type MediaPlayerProps = {
+  src: string;
+  kind: "audio" | "video";
+  title: string;
+  author?: string;
+};
+
+export default function MediaPlayer({
+  src,
+  kind,
+  title,
+  author,
+}: MediaPlayerProps) {
+  const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  const formatTime = (seconds: number) => {
+    if (!Number.isFinite(seconds)) return "0:00";
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = Math.floor(seconds % 60);
+    return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+  };
+>>>>>>> 26780f9 (Loading)
 
   const togglePlayback = async () => {
     const media = mediaRef.current;
@@ -147,6 +176,7 @@ export function MediaPlayer({
     if (media.paused) {
       try {
         await media.play();
+<<<<<<< HEAD
         setPlaying(true);
       } catch {
         setError("Playback could not start. Please try again.");
@@ -392,3 +422,117 @@ export function MediaPlayer({
 }
 
 export default MediaPlayer;
+=======
+      } catch {
+        // The browser may block playback until the user interacts again.
+      }
+    } else {
+      media.pause();
+    }
+  };
+
+  const seek = (time: number) => {
+    const media = mediaRef.current;
+    if (!media || !Number.isFinite(media.duration)) return;
+
+    const nextTime = Math.max(0, Math.min(media.duration, time));
+    media.currentTime = nextTime;
+    setCurrentTime(nextTime);
+  };
+
+  const handleTimeUpdate = (event: React.SyntheticEvent<HTMLMediaElement>) => {
+    setCurrentTime(event.currentTarget.currentTime);
+  };
+
+  const handleLoadedMetadata = (
+    event: React.SyntheticEvent<HTMLMediaElement>,
+  ) => {
+    setDuration(event.currentTarget.duration);
+  };
+
+  const mediaEvents = {
+    onPlay: () => setPlaying(true),
+    onPause: () => setPlaying(false),
+    onTimeUpdate: handleTimeUpdate,
+    onLoadedMetadata: handleLoadedMetadata,
+    onEnded: () => setPlaying(false),
+  };
+
+  return (
+    <section className="mx-auto w-full max-w-4xl rounded-xl bg-[#092F2C] p-4 text-white shadow-lg sm:p-6">
+      <div className="mb-4">
+        <h2 className="m-0 truncate text-lg font-semibold">{title}</h2>
+        {author && <p className="mt-1 text-sm text-white/70">{author}</p>}
+      </div>
+
+      {kind === "video" ? (
+        <video
+          ref={(element) => {
+            mediaRef.current = element;
+          }}
+          src={src}
+          playsInline
+          preload="metadata"
+          className="mb-5 aspect-video w-full rounded-lg bg-black"
+          {...mediaEvents}
+        >
+          Your browser does not support video playback.
+        </video>
+      ) : (
+        <audio
+          ref={(element) => {
+            mediaRef.current = element;
+          }}
+          src={src}
+          preload="metadata"
+          {...mediaEvents}
+        />
+      )}
+
+      <div className="flex items-center gap-3 text-xs text-white/75">
+        <span className="min-w-10">{formatTime(currentTime)}</span>
+        <input
+          aria-label="Seek media"
+          type="range"
+          min={0}
+          max={duration || 0}
+          step={0.1}
+          value={Math.min(currentTime, duration || 0)}
+          onChange={(event) => seek(Number(event.target.value))}
+          className="min-w-0 flex-1 accent-[#72D6C0]"
+        />
+        <span className="min-w-10 text-right">{formatTime(duration)}</span>
+      </div>
+
+      <div className="mt-4 flex items-center justify-center gap-6">
+        <button
+          type="button"
+          onClick={() => seek(currentTime - 15)}
+          className="rounded-lg px-3 py-2 text-sm hover:bg-white/10"
+          aria-label="Rewind 15 seconds"
+        >
+          −15s
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void togglePlayback()}
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0B7A63] text-xl hover:bg-[#0F5A50]"
+          aria-label={playing ? "Pause media" : "Play media"}
+        >
+          {playing ? "Ⅱ" : "▶"}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => seek(currentTime + 15)}
+          className="rounded-lg px-3 py-2 text-sm hover:bg-white/10"
+          aria-label="Forward 15 seconds"
+        >
+          +15s
+        </button>
+      </div>
+    </section>
+  );
+}
+>>>>>>> 26780f9 (Loading)
