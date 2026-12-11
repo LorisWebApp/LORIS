@@ -209,6 +209,7 @@ function ReaderScreen() {
 
   return <TextReaderScreen materialId={materialId} />;
 }
+
 function MediaPlayerScreen({
   materialId,
   title,
@@ -225,23 +226,10 @@ function MediaPlayerScreen({
   const [mediaUrl, setMediaUrl] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-<<<<<<< HEAD
-  const [playing, setPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
-<<<<<<< HEAD
-=======
-  const [playbackRate, setPlaybackRate] = useState(1);
->>>>>>> 0d9642b (k)
-
-  const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement>(null);
-=======
->>>>>>> 26780f9 (Loading)
 
   useEffect(() => {
     let cancelled = false;
+
     async function loadMedia() {
       setLoading(true);
       setError("");
@@ -283,9 +271,11 @@ function MediaPlayerScreen({
         }
 
         const body = (await response.json()) as { url?: string };
+
         if (!body.url) {
           throw new Error("The server did not return a playback URL.");
         }
+
         if (!cancelled) setMediaUrl(body.url);
       } catch (err) {
         if (!cancelled) {
@@ -307,71 +297,6 @@ function MediaPlayerScreen({
     };
   }, [materialId, kind, online]);
 
-<<<<<<< HEAD
-  useEffect(() => {
-    const media = mediaRef.current;
-
-    if (!media) return;
-
-    media.volume = volume;
-    media.muted = muted;
-<<<<<<< HEAD
-  }, [volume, muted]);
-=======
-    media.playbackRate = playbackRate;
-  }, [volume, muted, playbackRate]);
->>>>>>> 0d9642b (k)
-
-  const formatTime = (seconds: number) => {
-    if (!Number.isFinite(seconds)) return "0:00";
-
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = Math.floor(seconds % 60);
-
-    return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
-  };
-
-  const togglePlayback = async () => {
-    const media = mediaRef.current;
-
-    if (!media) return;
-
-    if (media.paused) {
-      try {
-        await media.play();
-      } catch {
-        setError("Playback could not start. Please try again.");
-      }
-    } else {
-      media.pause();
-    }
-  };
-
-  const seek = (value: number) => {
-    const media = mediaRef.current;
-
-    if (!media || !Number.isFinite(media.duration)) return;
-
-    media.currentTime = value;
-    setCurrentTime(value);
-  };
-
-  const skip = (seconds: number) => {
-    const media = mediaRef.current;
-
-    if (!media) return;
-
-    const next = Math.max(
-      0,
-      Math.min(media.duration || 0, media.currentTime + seconds),
-    );
-
-    media.currentTime = next;
-    setCurrentTime(next);
-  };
-
-=======
->>>>>>> 26780f9 (Loading)
   return (
     <div className="flex min-h-screen flex-col bg-[#EFFAF7]">
       <header className="flex items-center gap-3 bg-deep px-4 py-3 text-white">
@@ -420,172 +345,18 @@ function MediaPlayerScreen({
         )}
 
         {!loading && !error && mediaUrl && (
-<<<<<<< HEAD
-          <>
-            {kind === "video" ? (
-              <div className="overflow-hidden rounded-xl bg-black shadow-lg">
-                <video
-                  ref={(element) => {
-                    mediaRef.current = element;
-                  }}
-                  src={mediaUrl}
-                  controls
-                  playsInline
-                  className="aspect-video w-full"
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onTimeUpdate={(event) =>
-                    setCurrentTime(event.currentTarget.currentTime)
-                  }
-                  onLoadedMetadata={(event) =>
-                    setDuration(event.currentTarget.duration)
-                  }
-                  onEnded={() => setPlaying(false)}
-                >
-                  Your browser does not support video playback.
-                </video>
-              </div>
-            ) : (
-              <div className="mx-auto w-full max-w-2xl rounded-2xl border border-[#DBE9E5] bg-white p-6 shadow-sm sm:p-10">
-                <div className="mb-8 flex flex-col items-center text-center">
-                  <div className="mb-5 flex h-28 w-28 items-center justify-center rounded-full bg-[#E3F3EF]">
-                    <span className="text-5xl" aria-hidden="true">
-                      ♫
-                    </span>
-                  </div>
-
-                  <h2 className="text-2xl font-semibold text-[#092F2C]">
-                    {title}
-                  </h2>
-
-                  <p className="mt-2 text-sm text-[#6A7F7B]">
-                    {author || "Audio material"}
-                  </p>
-                </div>
-
-                <audio
-                  ref={(element) => {
-                    mediaRef.current = element;
-                  }}
-                  src={mediaUrl}
-                  preload="metadata"
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onTimeUpdate={(event) =>
-                    setCurrentTime(event.currentTarget.currentTime)
-                  }
-                  onLoadedMetadata={(event) =>
-                    setDuration(event.currentTarget.duration)
-                  }
-                  onEnded={() => setPlaying(false)}
-                />
-
-                <div className="mb-3 flex items-center gap-3 text-xs text-[#6A7F7B]">
-                  <span>{formatTime(currentTime)}</span>
-
-                  <input
-                    aria-label="Seek audio"
-                    type="range"
-                    min={0}
-                    max={duration || 0}
-                    step={0.1}
-                    value={Math.min(currentTime, duration || 0)}
-                    onChange={(event) => seek(Number(event.target.value))}
-                    className="min-w-0 flex-1 accent-[#0B7A63]"
-                  />
-
-                  <span>{formatTime(duration)}</span>
-                </div>
-
-                <div className="flex items-center justify-center gap-6">
-                  <button
-                    type="button"
-<<<<<<< HEAD
-                    onClick={() => skip(-15)}
-                    className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
-                    aria-label="Rewind 15 seconds"
-=======
-                    onClick={() => skip(-10)}
-                    className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
-                    aria-label="Rewind 10 seconds"
->>>>>>> 0d9642b (k)
-                  >
-                    -15s
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void togglePlayback()}
-                    className="flex h-14 w-14 items-center justify-center rounded-full bg-[#0B7A63] text-2xl text-white hover:bg-[#0F5A50]"
-                    aria-label={playing ? "Pause audio" : "Play audio"}
-                  >
-                    {playing ? "Ⅱ" : "▶"}
-                  </button>
-
-                  <button
-                    type="button"
-<<<<<<< HEAD
-                    onClick={() => skip(15)}
-                    className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
-                    aria-label="Forward 15 seconds"
-=======
-                    onClick={() => skip(10)}
-                    className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
-                    aria-label="Forward 10 seconds"
->>>>>>> 0d9642b (k)
-                  >
-                    +15s
-                  </button>
-                </div>
-
-<<<<<<< HEAD
-=======
-                <div className="mt-5 flex items-center justify-center gap-3 text-sm text-[#092F2C]">
-                  <label htmlFor="audio-playback-speed">Playback speed</label>
-                  <select id="audio-playback-speed" value={playbackRate} onChange={(event) => setPlaybackRate(Number(event.target.value))} className="rounded-lg border border-[#DBE9E5] bg-white px-3 py-2">
-                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => <option key={rate} value={rate}>{rate}x</option>)}
-                  </select>
-                </div>
->>>>>>> 0d9642b (k)
-                <div className="mt-8 flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setMuted((value) => !value)}
-                    className="text-sm text-[#092F2C]"
-                  >
-                    {muted ? "Unmute" : "Mute"}
-                  </button>
-
-                  <input
-                    aria-label="Volume"
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={muted ? 0 : volume}
-                    onChange={(event) => {
-                      setVolume(Number(event.target.value));
-                      setMuted(false);
-                    }}
-                    className="w-full accent-[#0B7A63]"
-                  />
-                </div>
-              </div>
-            )}
-          </>
-=======
           <MediaPlayer
             src={mediaUrl}
             kind={kind}
             title={title}
             author={author}
           />
->>>>>>> 26780f9 (Loading)
         )}
       </main>
     </div>
   );
 }
+
 function TextReaderScreen({ materialId }: { materialId: string }) {
   const [params] = useSearchParams();
   const initialPage = Number(params.get("page")) || undefined;
@@ -712,6 +483,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
 
   const applyHighlight = async (color: HighlightColor) => {
     if (!selection) return;
+
     const { x: _x, y: _y, ...highlight } = selection;
     const result = await reader.addHighlight(highlight, color);
 
@@ -746,30 +518,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
               >
                 Try again
               </Button>
-<<<<<<< HEAD
-
-<<<<<<< HEAD
-=======
-=======
->>>>>>> 26780f9 (Loading)
-              {/selectable text/i.test(reader.error) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  to={
-                    online
-                      ? `/material/${encodeURIComponent(materialId)}`
-                      : `/offline-viewer/${encodeURIComponent(materialId)}`
-                  }
-                >
-                  View pages
-                </Button>
-              )}
-<<<<<<< HEAD
-
->>>>>>> 0d9642b (k)
-=======
->>>>>>> 26780f9 (Loading)
               <Button size="sm" variant="text" to={USER_ROUTES.favourites}>
                 Back to library
               </Button>

@@ -205,8 +205,6 @@ export const readingProgressService = {
       });
   },
 
-<<<<<<< HEAD
-=======
   /** Removes only the authenticated user's progress row, never the material. */
   async removeHistoryEntry(materialId: string): Promise<void> {
     const userId = await currentUserId();
@@ -228,7 +226,6 @@ export const readingProgressService = {
     if (error) throw error;
   },
 
->>>>>>> 0d9642b (k)
   /**
    * Saves to IndexedDB first, then syncs when online.
    */
