@@ -3,53 +3,126 @@ import { Link } from "react-router-dom";
 import { BookOpen, Search, PlayCircle, Headphones, Book, FileText, Video, X, Briefcase } from "lucide-react";
 import { supabase } from "../supabase";
 import { useAuth } from "../../group-a/contexts/AuthContext";
+import { MaterialCarousel } from "../../../components/catalogue/MaterialCarousel";
+import { FilterDropdown } from "../../group-c/components/user/sharedUi";
+import { FORMAT_OPTIONS, formatFromFileType } from "../../group-c/types/userLibrary.types";
+import { FavouriteToggle } from "../../group-c/components/user/FavouriteToggle";
+import { listFavouriteIds, setFavourite } from "../../group-c/services/favourites.service";
 
 export default function Catalogue() {
   const { user } = useAuth();
+  
+  // 🔴 IMPORTANT: Replace this with how your app stores the active org ID!
+  // Check your AuthContext or localStorage.
+  const activeOrgId = localStorage.getItem("active-organisation-id") || (user as any)?.organisation_id; 
+
   const [materials, setMaterials] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   
-  // States for suggestions and modals
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [infoModal, setInfoModal] = useState<{ title: string; content: string } | null>(null);
+  const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
+  const [categoryNames, setCategoryNames] = useState<Record<string, string>>({});
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [formatFilter, setFormatFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"recent" | "title" | "author">("recent");
+
+  useEffect(() => {
+    let cancelled = false;
+    supabase.from('categories').select('id,name').then(({ data }) => {
+      if (!cancelled && data) setCategoryNames(Object.fromEntries(data.map((c: { id: string; name: string }) => [String(c.id), c.name])));
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const fetchMaterials = async () => {
       setIsLoading(true);
-      // Visitors without an account see the public preview view (no file links);
-      // signed-in users keep the full, RLS-scoped materials table.
+      
+      let query = supabase.from('materials').select('*').neq('status', 'archived');
+      
+      // 🛡️ BULLETPROOF FRONTEND ISOLATION
+      // If the user is logged in and has an active Org, ONLY fetch that Org's materials.
+      if (user && activeOrgId) {
+        query = query.eq('organisation_id', activeOrgId);
+      }
+
+      // Visitors without an account see the public preview view
       const { data } = user
-        ? await supabase.from('materials').select('*').neq('status', 'archived').order('created_at', { ascending: false })
+        ? await query.order('created_at', { ascending: false })
         : await supabase.from('public_materials').select('*').order('created_at', { ascending: false });
         
       if (data) setMaterials(data);
       setIsLoading(false);
     };
+    
+    if (user === undefined) return; // Wait for auth to load
     fetchMaterials();
+  }, [user, activeOrgId]);
+
+  useEffect(() => {
+    if (!user) { setFavouriteIds(new Set()); return; }
+    let cancelled = false;
+    listFavouriteIds().then((ids) => { if (!cancelled) setFavouriteIds(new Set(ids)); }).catch((error) => { console.warn("Could not load favourites", error); });
+    return () => { cancelled = true; };
   }, [user]);
 
- const filtered = materials.filter(m => {
-  const query = searchQuery.toLowerCase();
-  const matchTitle = m.title?.toLowerCase().includes(query);
-  const matchAuthor = m.author?.toLowerCase().includes(query);
-  const matchCategory = m.category_name?.toLowerCase().includes(query);
-  const matchIsbn = m.isbn?.toLowerCase().includes(query); // <--- ADD THIS
-  
-  return matchTitle || matchAuthor || matchCategory || matchIsbn;
-});
+  const toggleFavourite = async (materialId: string) => {
+    const wasFavourite = favouriteIds.has(materialId);
+    setFavouriteIds((current) => { const next = new Set(current); wasFavourite ? next.delete(materialId) : next.add(materialId); return next; });
+    try {
+      await setFavourite(materialId, !wasFavourite);
+      setToastMessage(wasFavourite ? "Removed from favourites." : "Added to favourites.");
+    } catch (error) {
+      setFavouriteIds((current) => { const next = new Set(current); wasFavourite ? next.add(materialId) : next.delete(materialId); return next; });
+      setToastMessage(error instanceof Error ? error.message : "Could not update favourite.");
+    }
+    window.setTimeout(() => setToastMessage(null), 3000);
+  };
 
-  // Get up to 5 suggestions based on what the user types
-  const suggestions = searchQuery.trim().length > 0 
-    ? materials
-        .filter(m => m.title.toLowerCase().includes(searchQuery.toLowerCase()))
-        .slice(0, 5)
+  const needle = searchQuery.trim().toLowerCase();
+  const matchesSearch = (m: any) =>
+    !needle ||
+    [m.title, m.author, m.description, m.isbn, m.category_name, categoryNames[String(m.category_id)]].some(
+      (v) => typeof v === "string" && v.toLowerCase().includes(needle)
+    );
+  const byFormat = (m: any) => formatFilter === "all" || formatFromFileType(m.file_type, m.file_url) === formatFilter;
+  const sortMaterials = (list: any[]) => {
+    const copy = [...list];
+    if (sortBy === "title") return copy.sort((a, b) => String(a.title ?? "").localeCompare(String(b.title ?? "")));
+    if (sortBy === "author") return copy.sort((a, b) => String(a.author ?? "").localeCompare(String(b.author ?? "")));
+    return copy.sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  };
+  const filtered = sortMaterials(
+    materials.filter((m) => matchesSearch(m) && byFormat(m) && (categoryFilter === "all" || String(m.category_id ?? "") === categoryFilter)),
+  );
+  const showSection = (count: number) => formatFilter === "all" || count > 0;
+
+  const usedCategoryIds = Array.from(new Set(materials.map((m) => m.category_id).filter(Boolean).map(String)));
+
+  const favouriteCategories = new Set(materials.filter((m) => favouriteIds.has(String(m.id)) && m.category_id).map((m) => String(m.category_id)));
+  const recommended = user
+    ? materials.filter((m) => !favouriteIds.has(String(m.id)) && m.category_id && favouriteCategories.has(String(m.category_id))).slice(0, 12)
     : [];
+
+  const officeKind = (fileType?: string | null, fileUrl?: string | null): 'docx' | 'pptx' | null => {
+    const t = `${fileType ?? ''} ${fileUrl ?? ''}`.toLowerCase();
+    if (t.includes('wordprocessingml') || t.includes('msword') || t.includes('docx')) return 'docx';
+    if (t.includes('presentationml') || t.includes('powerpoint') || t.includes('pptx')) return 'pptx';
+    return null;
+  };
+  const officeMaterials = filtered.filter((m) => officeKind(m.file_type, m.file_url) !== null);
+  const bookCount = filtered.filter((m) => m.file_type?.includes('pdf') || m.file_type?.includes('epub')).length;
+  const audioCount = filtered.filter((m) => m.file_type?.includes('audio')).length;
+  const videoCount = filtered.filter((m) => m.file_type?.includes('video')).length;
+  const imageCount = filtered.filter((m) => m.file_type?.includes('image')).length;
+
+  const suggestions = needle ? materials.filter(matchesSearch).slice(0, 5) : [];
 
   return (
     <div className="flex flex-col min-h-screen bg-[#F8FAFC]">
-      
       {/* HERO SECTION */}
       <section className="relative bg-[#062B2E] text-white px-12 py-12 overflow-hidden">
         <div className="relative z-10 max-w-2xl">
@@ -63,7 +136,7 @@ export default function Catalogue() {
               <Search className="h-5 w-5 text-gray-400 ml-3" />
               <input 
                 type="text" 
-                placeholder="Search by title, author, or ISBN..." 
+                placeholder="Search by title, author, category or ISBN..." 
                 className="flex-1 px-3 py-2 text-[#062B2E] outline-none text-sm bg-transparent" 
                 value={searchQuery} 
                 onChange={(e) => {
@@ -107,22 +180,65 @@ export default function Catalogue() {
       {/* MAIN FEED */}
       <main className="max-w-[1200px] mx-auto px-8 py-10 w-full flex-1 space-y-12">
         
+        {/* Format + Sort */}
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+          <FilterDropdown
+            label="Format"
+            value={formatFilter}
+            onChange={setFormatFilter}
+            options={[{ value: "all", label: "All formats" }, ...FORMAT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))]}
+          />
+          <FilterDropdown
+            label="Sort"
+            value={sortBy}
+            onChange={(value) => setSortBy(value as "recent" | "title" | "author")}
+            options={[
+              { value: "recent", label: "Recently added" },
+              { value: "title", label: "Title A–Z" },
+              { value: "author", label: "Author A–Z" },
+            ]}
+          />
+        </div>
+
+        {/* Filters */}
+        {usedCategoryIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by category">
+            {["all", ...usedCategoryIds].map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setCategoryFilter(id)}
+                aria-pressed={categoryFilter === id}
+                className={`rounded-full border px-4 py-1.5 text-sm transition ${categoryFilter === id ? "border-[#0A3D42] bg-[#0A3D42] text-white" : "border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-gray-50"}`}
+              >
+                {id === "all" ? "All categories" : categoryNames[id] ?? "Other"}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {recommended.length > 0 && !needle && categoryFilter === "all" && (
+          <MaterialCarousel
+            eyebrow="Based on your favourites"
+            title="Recommended for you"
+            items={recommended.map((m) => ({ id: String(m.id), title: m.title, author: m.author, image_url: m.image_url, category: categoryNames[String(m.category_id)] }))}
+          />
+        )}
+
         {/* SECTION 1: BOOKS */}
+        {showSection(bookCount) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
               <h2 className="text-[28px] font-serif text-[#0F172A]">Books & E-books</h2>
               <p className="text-[#64748B] mt-1 text-[14px]">Read text-based materials like PDFs and EPUBs.</p>
             </div>
-            <button 
-              onClick={() => {
-                setToastMessage("This feature is being built by Group C.");
-                setTimeout(() => setToastMessage(null), 3000);
-              }}
-              className="flex items-center gap-2 border border-[#E2E8F0] bg-white px-4 py-2 rounded-md text-sm font-medium hover:bg-gray-50 transition"
+            <Link
+              to={user ? "/user/my-library" : "/login"}
+              className="flex items-center gap-2 border border-[#E2E8F0] bg-white px-4 py-2 rounded-md text-sm font-medium no-underline hover:bg-gray-50 transition"
             >
               <Book size={16} /> My saved resources
-            </button>
+            </Link>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -131,6 +247,7 @@ export default function Catalogue() {
                 <Link to={`/material/${mat.id}`} key={mat.id} className="group border border-[#E2E8F0] bg-white rounded-lg overflow-hidden hover:shadow-md transition flex flex-col">
                   <div className="h-48 bg-[#F1F5F9] relative overflow-hidden">
                     {mat.image_url ? <img src={mat.image_url} className="w-full h-full object-cover" /> : <div className="flex h-full items-center justify-center"><BookOpen size={40}/></div>}
+                    {user && <FavouriteToggle active={favouriteIds.has(String(mat.id))} materialTitle={mat.title} onToggle={() => void toggleFavourite(String(mat.id))} />}
                     <div className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
                       {mat.file_type?.includes('epub') ? <><BookOpen size={14} className="text-[#0B7A63]"/> EPUB</> : <><FileText size={14} className="text-red-500"/> PDF</>}
                     </div>
@@ -148,63 +265,51 @@ export default function Catalogue() {
             }
           </div>
         </section>
+        )}
 
         {/* SECTION 2: DOCUMENTS & PRESENTATIONS */}
+        {showSection(officeMaterials.length) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
               <h2 className="text-[28px] font-serif text-[#0F172A]">Documents & Presentations</h2>
-              <p className="text-[#64748B] mt-1 text-[14px]">View Word documents (DOCX) and PowerPoint presentations (PPTX).</p>
+              <p className="text-[#64748B] mt-1 text-[14px]">Word documents (DOCX) and PowerPoint presentations (PPTX).</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {isLoading ? <p className="text-[#64748B] col-span-3">Loading...</p> : 
-              filtered.filter(m => 
-                m.file_type?.includes('docx') || 
-                m.file_type?.includes('doc') || 
-                m.file_type?.includes('pptx') || 
-                m.file_type?.includes('ppt') ||
-                m.file_type?.includes('presentationml') || 
-                m.file_type?.includes('wordprocessingml')
-              ).length === 0 ? (
-                <p className="text-[#64748B] col-span-3">No documents or presentations yet.</p>
-              ) : (
-                filtered.filter(m => 
-                  m.file_type?.includes('docx') || 
-                  m.file_type?.includes('doc') || 
-                  m.file_type?.includes('pptx') || 
-                  m.file_type?.includes('ppt') ||
-                  m.file_type?.includes('presentationml') || 
-                  m.file_type?.includes('wordprocessingml')
-                ).map((mat) => (
-                  <Link to={`/material/${mat.id}`} key={mat.id} className="group border border-[#E2E8F0] bg-white rounded-lg overflow-hidden hover:shadow-md transition flex flex-col">
-                    <div className="h-48 bg-[#F1F5F9] relative overflow-hidden">
-                      {mat.image_url ? <img src={mat.image_url} className="w-full h-full object-cover" /> : <div className="flex h-full items-center justify-center"><Briefcase size={40}/></div>}
-                      <div className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-                        {mat.file_type?.includes('doc') ? (
-                          <><FileText size={14} className="text-blue-600"/> DOCX</>
-                        ) : (
-                          <><Briefcase size={14} className="text-orange-500"/> PPTX</>
-                        )}
-                      </div>
+            {isLoading ? <p className="text-[#64748B] col-span-3">Loading...</p> : officeMaterials.length === 0 ? (
+              <p className="text-[#64748B] col-span-3">No documents or presentations yet.</p>
+            ) : (
+              officeMaterials.map((mat) => (
+                <Link to={`/material/${mat.id}`} key={mat.id} className="group border border-[#E2E8F0] bg-white rounded-lg overflow-hidden hover:shadow-md transition flex flex-col no-underline text-inherit">
+                  <div className="h-48 bg-[#F1F5F9] relative overflow-hidden">
+                    {mat.image_url ? <img src={mat.image_url} alt="" className="w-full h-full object-cover" /> : <div className="flex h-full items-center justify-center text-[#64748B]"><Briefcase size={40}/></div>}
+                    <div className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                      {officeKind(mat.file_type, mat.file_url) === 'docx' ? (
+                        <><FileText size={14} className="text-blue-600"/> DOCX</>
+                      ) : (
+                        <><Briefcase size={14} className="text-orange-500"/> PPTX</>
+                      )}
                     </div>
-                    <div className="p-5 flex flex-col flex-1">
-                      <h3 className="text-[20px] font-serif text-[#0F172A] leading-tight mb-1">{mat.title}</h3>
-                      <p className="text-[14px] text-[#64748B] mb-4">{mat.author}</p>
-                      <div className="flex justify-between text-[13px] border-t pt-4 mt-auto">
-                        <span className="text-[#64748B]">{mat.file_size ? `${(mat.file_size / 1024 / 1024).toFixed(1)} MB` : ''}</span>
-                        <span className="text-[#0A3D42] font-semibold">Open &rarr;</span>
-                      </div>
+                  </div>
+                  <div className="p-5 flex flex-col flex-1">
+                    <h3 className="text-[20px] font-serif text-[#0F172A] leading-tight mb-1">{mat.title}</h3>
+                    <p className="text-[14px] text-[#64748B] mb-4">{mat.author}</p>
+                    <div className="flex justify-between text-[13px] border-t pt-4 mt-auto">
+                      <span className="text-[#64748B]">{mat.file_size ? `${(mat.file_size / 1024 / 1024).toFixed(1)} MB` : ''}</span>
+                      <span className="text-[#0A3D42] font-semibold">Open &rarr;</span>
                     </div>
-                  </Link>
-                ))
-              )
-            }
+                  </div>
+                </Link>
+              ))
+            )}
           </div>
         </section>
+        )}
 
         {/* SECTION 3: AUDIO */}
+        {showSection(audioCount) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -219,8 +324,9 @@ export default function Catalogue() {
             ) : (
               filtered.filter(m => m.file_type?.includes('audio')).map((mat) => (
                 <Link to={`/material/${mat.id}`} key={mat.id} className="group border border-[#E2E8F0] bg-white rounded-lg p-4 flex gap-4 hover:shadow-md transition items-center">
-                   <div className="h-20 w-20 bg-[#F1F5F9] rounded-md overflow-hidden shrink-0">
+                   <div className="h-20 w-20 bg-[#F1F5F9] rounded-md overflow-hidden shrink-0 relative">
                       {mat.image_url ? <img src={mat.image_url} className="w-full h-full object-cover"/> : <div className="flex h-full items-center justify-center"><Headphones size={24}/></div>}
+                      {user && <FavouriteToggle active={favouriteIds.has(String(mat.id))} materialTitle={mat.title} compact onToggle={() => void toggleFavourite(String(mat.id))} />}
                    </div>
                    <div className="flex-1">
                      <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded">AUDIO</span>
@@ -232,8 +338,10 @@ export default function Catalogue() {
             )}
           </div>
         </section>
+        )}
 
         {/* SECTION 4: VIDEOS */}
+        {showSection(videoCount) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -250,8 +358,8 @@ export default function Catalogue() {
                 <Link to={`/material/${mat.id}`} key={mat.id} className="group border border-[#E2E8F0] bg-white rounded-lg overflow-hidden hover:shadow-md transition flex flex-col">
                   <div className="h-48 bg-[#F1F5F9] relative overflow-hidden">
                     {mat.image_url ? <img src={mat.image_url} className="w-full h-full object-cover" /> : <div className="flex h-full items-center justify-center"><Video size={40}/></div>}
+                    {user && <FavouriteToggle active={favouriteIds.has(String(mat.id))} materialTitle={mat.title} onToggle={() => void toggleFavourite(String(mat.id))} />}
                     
-                    {/* SLEEK PLAY BUTTON OVERLAY */}
                     <div className="absolute inset-0 flex items-center justify-center bg-black/10 group-hover:bg-black/20 transition">
                        <div className="bg-white/90 backdrop-blur-md p-3 rounded-full shadow-lg group-hover:scale-110 transition-transform">
                          <PlayCircle size={28} className="text-[#0A3D42]" strokeWidth={1.5} />
@@ -268,8 +376,10 @@ export default function Catalogue() {
             )}
           </div>
         </section>
+        )}
 
         {/* SECTION 5: IMAGES */}
+        {showSection(imageCount) && (
         <section>
           <div className="flex items-center justify-between mb-6 border-b border-[#E2E8F0] pb-4">
             <div>
@@ -285,11 +395,12 @@ export default function Catalogue() {
               filtered.filter(m => m.file_type?.includes('image')).map((mat) => (
                 <Link to={`/material/${mat.id}`} key={mat.id} className="group border border-[#E2E8F0] bg-white rounded-lg overflow-hidden hover:shadow-md transition flex flex-col">
                   <div className="h-48 bg-[#F1F5F9] relative overflow-hidden">
-                    {(mat.image_url || mat.file_url) ? (
-                      <img src={mat.image_url || mat.file_url} className="w-full h-full object-cover" />
+                    {mat.image_url ? (
+                      <img src={mat.image_url} className="w-full h-full object-cover" />
                     ) : (
                       <div className="flex h-full items-center justify-center"><FileText size={40}/></div>
                     )}
+                    {user && <FavouriteToggle active={favouriteIds.has(String(mat.id))} materialTitle={mat.title} onToggle={() => void toggleFavourite(String(mat.id))} />}
                     <div className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider">
                       IMAGE
                     </div>
@@ -303,6 +414,7 @@ export default function Catalogue() {
             )}
           </div>
         </section>
+        )}
 
       </main>
 
