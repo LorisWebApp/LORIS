@@ -668,6 +668,27 @@ async function readableMaterial(token, materialId) {
   return result.ok && Array.isArray(result.body) && result.body[0] ? result.body[0] : null;
 }
 
+function validateMaterialOrganisation(req, res, material) {
+  const materialOrganisationId = material.organisation_id;
+  const activeOrganisationId = req.headers['x-organisation-id'];
+
+  // Legacy/global materials may have no organisation owner. Tenant-owned
+  // materials must always be requested with their explicit active tenant.
+  if (materialOrganisationId != null && !activeOrganisationId) {
+    res.status(400).json({ error: 'X-Organisation-Id header is required for this material.' });
+    return false;
+  }
+  if (
+    activeOrganisationId &&
+    String(activeOrganisationId) !== String(materialOrganisationId ?? '')
+  ) {
+    res.status(403).json({ error: 'Access denied: Material belongs to a different organisation.' });
+    return false;
+  }
+  return true;
+}
+
+
 function offlineExpiry() {
   return new Date(Date.now() + OFFLINE_ACCESS_DAYS * 24 * 60 * 60 * 1000).toISOString();
 }
@@ -727,19 +748,17 @@ app.get(
       const material = await readableMaterial(req.accessToken, req.params.id);
       if (!material || material.status !== 'published') return res.status(404).json({ error: 'Material not found.' });
 
-      // Group B tenant boundary: the optional active organisation must match,
+      // Group B tenant boundary: the active organisation header must match,
       // and the physical R2 object must always belong to the material owner.
-      const activeOrgId = req.headers['x-organisation-id'];
-      if (activeOrgId && String(activeOrgId) !== String(material.organisation_id)) {
-        console.error(`SECURITY ALERT: Active Org (${activeOrgId}) tried to access material from Org (${material.organisation_id}).`);
-        return res.status(403).json({ error: 'Access denied: Material belongs to a different organisation.' });
-      }
+      if (!validateMaterialOrganisation(req, res, material)) return;
 
       const object = resolveStoredObject(material.file_url);
       if (!object) return res.status(404).json({ error: 'The stored file could not be located.' });
 
-      const expectedPrefix = `org-${material.organisation_id}/`;
-      if (!object.key.startsWith(expectedPrefix)) {
+      const expectedPrefix = material.organisation_id == null
+        ? null
+        : `org-${material.organisation_id}/`;
+      if (expectedPrefix && !object.key.startsWith(expectedPrefix)) {
         console.error(`SECURITY ALERT: Cross-org access attempted. Material Org: ${material.organisation_id}, File Path: ${object.key}`);
         return res.status(403).json({ error: 'Access denied: File path does not match organisation.' });
       }
@@ -800,10 +819,7 @@ app.post(
         return res.status(404).json({ error: "Material not found." });
       }
 
-      const activeOrgId = req.headers['x-organisation-id'];
-      if (activeOrgId && String(activeOrgId) !== String(material.organisation_id)) {
-        return res.status(403).json({ error: "Access denied: Material belongs to a different organisation." });
-      }
+      if (!validateMaterialOrganisation(req, res, material)) return;
 
       const object = resolveStoredObject(material.file_url);
       if (!object) {
@@ -812,8 +828,10 @@ app.post(
           .json({ error: "The stored file could not be located." });
       }
 
-      const expectedPrefix = `org-${material.organisation_id}/`;
-      if (!object.key.startsWith(expectedPrefix)) {
+      const expectedPrefix = material.organisation_id == null
+        ? null
+        : `org-${material.organisation_id}/`;
+      if (expectedPrefix && !object.key.startsWith(expectedPrefix)) {
         console.error(`SECURITY ALERT: Playback URL cross-org path rejected for material ${material.id}.`);
         return res.status(403).json({ error: "Access denied: File path does not match organisation." });
       }
@@ -851,6 +869,7 @@ app.post(
     try {
       const material = await readableMaterial(req.accessToken, req.params.id);
       if (!material || material.status !== 'published') return res.status(403).json({ error: 'You do not have access to this material.' });
+      if (!validateMaterialOrganisation(req, res, material)) return;
       const expiresAt = offlineExpiry();
       await recordOfflineGrant(req.authUser.id, material.id, expiresAt);
       const origin = `${req.protocol}://${req.get('host')}`;

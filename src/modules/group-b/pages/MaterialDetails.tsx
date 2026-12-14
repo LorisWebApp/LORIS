@@ -67,7 +67,7 @@ export default function MaterialDetails() {
       const token = await getAccessToken();
       if (!token) throw new Error("Sign in to download this material.");
       const base = toHttps(((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").trim().replace(/\/+$/, ""));
-      const response = await fetch(`${base}/api/materials/${encodeURIComponent(String(material.id))}/file`, { headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch(`${base}/api/materials/${encodeURIComponent(String(material.id))}/file`, { headers: { Authorization: `Bearer ${token}`, ...(material.organisation_id != null ? { "X-Organisation-Id": String(material.organisation_id) } : {}) } });
       if (!response.ok) throw new Error(response.status === 404 ? "This material is not available." : "The document could not be downloaded.");
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -84,11 +84,13 @@ export default function MaterialDetails() {
   const isImage = fileType.includes("image") || /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(String(material.file_url ?? ""));
 
   /**
-   * Opens EPUB materials using the existing Group C Reader.
+   * Opens supported reading and media formats in Group C's unified Reader.
+   * This is important for MP3/MP4: the Reader owns the custom player controls
+   * and obtains a tenant-scoped playback URL from the authenticated backend.
    */
-  const openEpubReader = () => {
+  const openMaterialReader = () => {
     if (!id) {
-      console.error("Cannot open EPUB: material ID is missing.");
+      console.error("Cannot open material: material ID is missing.");
       return;
     }
 
@@ -104,11 +106,18 @@ export default function MaterialDetails() {
       if (!token) throw new Error("Sign in to save materials offline.");
       const apiBase = toHttps(((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").trim().replace(/\/+$/, ""));
       if (!apiBase) throw new Error("The offline download service is not configured (VITE_API_BASE_URL).");
-      const grantResponse = await fetch(`${apiBase}/api/offline/materials/${encodeURIComponent(String(material.id))}/download`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+      const grantResponse = await fetch(`${apiBase}/api/offline/materials/${encodeURIComponent(String(material.id))}/download`, { method: "POST", headers: { Authorization: `Bearer ${token}`, ...(material.organisation_id != null ? { "X-Organisation-Id": String(material.organisation_id) } : {}) } });
       const grant = await grantResponse.json().catch(() => ({})) as { url?: string; sizeBytes?: number; expiresAt?: string; error?: string };
       if (!grantResponse.ok || !grant.url || !grant.expiresAt) throw new Error(grant.error || "The server could not authorise this offline download.");
       // Never trust the host/protocol in the server-issued URL (proxy makes it http://); re-base on our API origin.
-      const fileResponse = await fetch(toHttps(`${apiBase}${pathOf(grant.url)}`), { headers: { Authorization: `Bearer ${token}` } });
+      const fileResponse = await fetch(toHttps(`${apiBase}${pathOf(grant.url)}`), {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(material.organisation_id != null
+            ? { "X-Organisation-Id": String(material.organisation_id) }
+            : {}),
+        },
+      });
       if (!fileResponse.ok) throw new Error("The material file could not be downloaded.");
       const fileBlob = await fileResponse.blob();
       await saveMaterialForOffline({
@@ -229,14 +238,14 @@ export default function MaterialDetails() {
           <div className={`mt-8 flex flex-wrap gap-4 ${user ? "" : "hidden"}`}>
             {isPDF && (
               <>
-                <Button onClick={openEpubReader} leftIcon={<BookOpen size={16} />}>Read Document</Button>
+                <Button onClick={openMaterialReader} leftIcon={<BookOpen size={16} />}>Read Document</Button>
                 <Button variant="outline" onClick={() => setIsReading(true)} leftIcon={<BookOpen size={16} />}>View pages</Button>
               </>
             )}
 
             {isEPUB && (
               <Button
-                onClick={openEpubReader}
+                onClick={openMaterialReader}
                 leftIcon={<BookOpen size={16} />}
               >
                 Open EPUB
@@ -245,7 +254,7 @@ export default function MaterialDetails() {
 
             {isAudio && (
               <Button
-                onClick={() => setIsReading(true)}
+                onClick={openMaterialReader}
                 leftIcon={<Headphones size={16} />}
               >
                 Listen Now
@@ -254,7 +263,7 @@ export default function MaterialDetails() {
 
             {isVideo && (
               <Button
-                onClick={() => setIsReading(true)}
+                onClick={openMaterialReader}
                 leftIcon={<PlayCircle size={16} />}
               >
                 Watch Video

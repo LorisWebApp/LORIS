@@ -1,4 +1,9 @@
-import { API_BASE_URL, getAccessToken, ApiError } from "./userApi";
+import {
+  API_BASE_URL,
+  getAccessToken,
+  getMaterialOrganisationHeaders,
+  ApiError,
+} from "./userApi";
 
 export type MediaFormat = "MP3" | "MP4";
 
@@ -25,6 +30,7 @@ export async function getMediaFile(
     throw new ApiError("Please sign in to access this material.", 401);
   }
 
+  const organisationHeaders = await getMaterialOrganisationHeaders(materialId);
   let response: Response;
 
   try {
@@ -35,6 +41,7 @@ export async function getMediaFile(
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: MEDIA_TYPES[format],
+          ...organisationHeaders,
         },
       },
     );

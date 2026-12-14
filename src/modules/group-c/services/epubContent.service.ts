@@ -1,5 +1,10 @@
 import ePub from "epubjs";
-import { API_BASE_URL, getAccessToken, ApiError } from "./userApi";
+import {
+  API_BASE_URL,
+  getAccessToken,
+  getMaterialOrganisationHeaders,
+  ApiError,
+} from "./userApi";
 import type {
   ReaderDocument,
   ReaderChapter,
@@ -19,6 +24,7 @@ export async function getEpubFile(materialId: string): Promise<Blob> {
   if (!token) {
     throw new ApiError("Please sign in to read this material.", 401);
   }
+  const organisationHeaders = await getMaterialOrganisationHeaders(materialId);
 
   let response: Response;
 
@@ -30,6 +36,7 @@ export async function getEpubFile(materialId: string): Promise<Blob> {
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: "application/epub+zip",
+          ...organisationHeaders,
         },
       },
     );

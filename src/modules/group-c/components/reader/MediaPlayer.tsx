@@ -1,4 +1,4 @@
-import { useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 
 type MediaPlayerProps = {
   src: string;
@@ -28,6 +28,17 @@ export default function MediaPlayer({
   const [duration, setDuration] = useState(0);
   const [playbackError, setPlaybackError] = useState("");
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (media) media.pause();
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setPlaybackError("");
+  }, [src]);
 
   const togglePlayback = async () => {
     const media = mediaRef.current;
@@ -61,18 +72,42 @@ export default function MediaPlayer({
     setPlaybackRate(rate);
   };
 
+  const changeVolume = (nextVolume: number) => {
+    const media = mediaRef.current;
+    if (media) {
+      media.volume = nextVolume;
+      if (nextVolume > 0) media.muted = false;
+    }
+    setVolume(nextVolume);
+    if (nextVolume > 0) setMuted(false);
+  };
+
+  const toggleMute = () => {
+    const media = mediaRef.current;
+    if (media) media.muted = !muted;
+    setMuted((current) => !current);
+  };
+
   const mediaEvents = {
     onPlay: () => setPlaying(true),
     onPause: () => setPlaying(false),
     onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) =>
       setCurrentTime(event.currentTarget.currentTime),
-    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) =>
+    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
+      event.currentTarget.playbackRate = playbackRate;
+      event.currentTarget.volume = volume;
+      event.currentTarget.muted = muted;
       setDuration(
         Number.isFinite(event.currentTarget.duration)
           ? event.currentTarget.duration
           : 0,
-      ),
+      );
+    },
     onEnded: () => setPlaying(false),
+    onError: () => {
+      setPlaying(false);
+      setPlaybackError("This media file could not be played. Please try again.");
+    },
   };
 
   return (
@@ -128,7 +163,30 @@ export default function MediaPlayer({
         <span className="min-w-10 text-right">{formatTime(duration)}</span>
       </div>
 
-      <div className="mt-4 flex items-center justify-end gap-2 text-sm text-white/80">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-sm text-white/80">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="rounded-md px-2 py-2 hover:bg-white/10"
+            aria-label={muted ? "Unmute media" : "Mute media"}
+          >
+            {muted ? "Unmute" : "Mute"}
+          </button>
+          <label htmlFor="media-volume">Volume</label>
+          <input
+            id="media-volume"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={muted ? 0 : volume}
+            onChange={(event) => changeVolume(Number(event.target.value))}
+            aria-label="Media volume"
+            className="w-24 accent-[#72D6C0]"
+          />
+        </div>
+        <div className="flex items-center gap-2">
         <label htmlFor="media-playback-speed">Speed</label>
         <select
           id="media-playback-speed"
@@ -136,6 +194,7 @@ export default function MediaPlayer({
           onChange={(event) => changePlaybackRate(Number(event.target.value))}
           className="rounded-md border border-white/20 bg-[#123F3B] px-3 py-2 text-white outline-none focus:ring-2 focus:ring-[#72D6C0]"
         >
+          <option value={0.5}>0.5×</option>
           <option value={0.75}>0.75×</option>
           <option value={1}>1×</option>
           <option value={1.25}>1.25×</option>
@@ -143,6 +202,7 @@ export default function MediaPlayer({
           <option value={1.75}>1.75×</option>
           <option value={2}>2×</option>
         </select>
+        </div>
       </div>
 
       <div className="mt-4 flex items-center justify-center gap-5 sm:gap-8">

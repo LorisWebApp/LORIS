@@ -15,7 +15,11 @@ import type {
   ReaderPage,
 } from "../types/reader.types";
 
-import { API_BASE_URL, getAccessToken } from "./userApi";
+import {
+  API_BASE_URL,
+  getAccessToken,
+  getMaterialOrganisationHeaders,
+} from "./userApi";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -94,6 +98,7 @@ async function fetchPdf(materialId: string): Promise<ArrayBuffer> {
   if (!token) {
     throw new Error("Your session has expired. Please sign in again.");
   }
+  const organisationHeaders = await getMaterialOrganisationHeaders(materialId);
 
   let response: Response;
 
@@ -105,6 +110,7 @@ async function fetchPdf(materialId: string): Promise<ArrayBuffer> {
         headers: {
           Accept: "application/pdf",
           Authorization: `Bearer ${token}`,
+          ...organisationHeaders,
         },
       },
     );
@@ -191,12 +197,14 @@ async function openPdf(
   if (!token) {
     throw new Error("Your session has expired. Please sign in again.");
   }
+  const organisationHeaders = await getMaterialOrganisationHeaders(materialId);
 
   try {
     return await pdfjs.getDocument({
       url: `${API_BASE_URL}/materials/${encodeURIComponent(materialId)}/file`,
       httpHeaders: {
         Authorization: `Bearer ${token}`,
+        ...organisationHeaders,
       },
       rangeChunkSize: 262144,
       disableAutoFetch: true,

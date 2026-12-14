@@ -45,7 +45,10 @@ import { READER_THEMES } from "../../components/reader/readerTheme";
 import type { ActionResult, Note } from "../../types/reader.types";
 import type { HighlightColor } from "../../types/userLibrary.types";
 
-import { API_BASE_URL, getAccessToken } from "../../services/userApi";
+import {
+  API_BASE_URL,
+  getAccessToken,
+} from "../../services/userApi";
 
 type Toast = {
   variant: "success" | "error";
@@ -64,6 +67,7 @@ interface MaterialDetails {
   title: string;
   author: string;
   fileType: string;
+  organisationId: string | null;
   kind: MediaKind;
 }
 
@@ -92,12 +96,13 @@ function ReaderScreen() {
           title: string;
           author: string;
           fileType: string;
+          organisationId: string | null;
         } | null = null;
 
         try {
           const { data, error: queryError } = await supabase
             .from("materials")
-            .select("title, author, file_type")
+            .select("title, author, file_type, organisation_id")
             .eq("id", materialId)
             .maybeSingle();
 
@@ -108,6 +113,10 @@ function ReaderScreen() {
               title: data.title ?? "Untitled material",
               author: data.author ?? "",
               fileType: String(data.file_type ?? "").toLowerCase(),
+              organisationId:
+                data.organisation_id == null
+                  ? null
+                  : String(data.organisation_id),
             };
           }
         } catch {
@@ -131,6 +140,7 @@ function ReaderScreen() {
               offlineRecord.metadata.fileName ||
               ""
             ).toLowerCase(),
+            organisationId: offlineRecord.metadata.organisationId ?? null,
           };
         }
 
@@ -149,6 +159,7 @@ function ReaderScreen() {
             title: details.title,
             author: details.author,
             fileType,
+            organisationId: details.organisationId,
             kind,
           });
         }
@@ -203,6 +214,7 @@ function ReaderScreen() {
         title={material.title}
         author={material.author}
         kind={material.kind}
+        organisationId={material.organisationId}
       />
     );
   }
@@ -215,11 +227,13 @@ function MediaPlayerScreen({
   title,
   author,
   kind,
+  organisationId,
 }: {
   materialId: string;
   title: string;
   author: string;
   kind: "audio" | "video";
+  organisationId: string | null;
 }) {
   const online = useNetworkStatus();
 
@@ -253,6 +267,9 @@ function MediaPlayerScreen({
             headers: {
               Authorization: `Bearer ${token}`,
               Accept: "application/json",
+              ...(organisationId
+                ? { "X-Organisation-Id": organisationId }
+                : {}),
             },
           },
         );

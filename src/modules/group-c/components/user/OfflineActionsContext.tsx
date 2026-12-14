@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useAuth } from "../../../group-a/contexts/AuthContext";
+import { supabase } from "../../../../services/supabase";
 import { getAccessToken } from "../../../../integration/loris";
 import { pathOf, toHttps } from "../../../../lib/secureUrl";
 import {
@@ -108,9 +109,20 @@ export function OfflineActionsProvider({ children }: { children: ReactNode }) {
         );
         if (!apiBase) throw new Error("The offline download service is not configured (VITE_API_BASE_URL).");
 
+        const { data: materialRecord, error: materialLookupError } = await supabase
+          .from("materials")
+          .select("organisation_id")
+          .eq("id", id)
+          .maybeSingle();
+        if (materialLookupError) throw materialLookupError;
+        if (!materialRecord) throw new Error("The material could not be found.");
+        const organisationHeaders = materialRecord.organisation_id == null
+          ? {}
+          : { "X-Organisation-Id": String(materialRecord.organisation_id) };
+
         const grantResponse = await fetch(
           `${apiBase}/api/offline/materials/${encodeURIComponent(id)}/download`,
-          { method: "POST", headers: { Authorization: `Bearer ${token}` } },
+          { method: "POST", headers: { Authorization: `Bearer ${token}`, ...organisationHeaders } },
         );
         const grant = (await grantResponse.json().catch(() => ({}))) as {
           url?: string;
@@ -124,7 +136,7 @@ export function OfflineActionsProvider({ children }: { children: ReactNode }) {
 
         // Re-base the server-issued URL on our API origin (behind a proxy it comes back as http://).
         const fileResponse = await fetch(toHttps(`${apiBase}${pathOf(grant.url)}`), {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer ${token}`, ...organisationHeaders },
         });
         if (!fileResponse.ok) throw new Error("The material file could not be downloaded.");
         const fileBlob = await fileResponse.blob();
