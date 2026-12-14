@@ -7,6 +7,8 @@ import { getOfflineMaterial } from "../../../../group-d/offline/offlineMaterials
 
 import { BookmarkButton } from "../../components/reader/BookmarkButton";
 import MediaPlayer from "../../components/reader/MediaPlayer";
+import OfficeDocumentViewer from "../../components/reader/OfficeDocumentViewer";
+import { parseOfficeDocument, type OfficeDocument } from "../../services/officeContent.service";
 import { ReaderFavouriteButton } from "../../components/reader/ReaderFavouriteButton";
 import { OfflineActionsProvider } from "../../components/user/OfflineActionsContext";
 import { SaveOfflineToggle } from "../../components/user/SaveOfflineToggle";
@@ -48,6 +50,7 @@ import type { HighlightColor } from "../../types/userLibrary.types";
 import {
   API_BASE_URL,
   getAccessToken,
+  getMaterialOrganisationHeaders,
 } from "../../services/userApi";
 
 type Toast = {
@@ -68,7 +71,7 @@ interface MaterialDetails {
   author: string;
   fileType: string;
   organisationId: string | null;
-  kind: MediaKind;
+  kind: MediaKind | "docx" | "pptx";
 }
 
 function ReaderScreen() {
@@ -145,7 +148,12 @@ function ReaderScreen() {
         }
 
         const fileType = details.fileType;
-        const kind: MediaKind =
+        const kind: MediaKind | "docx" | "pptx" =
+          /wordprocessingml|msword|\.docx$/.test(fileType)
+            ? "docx"
+            : /presentationml|powerpoint|\.pptx$/.test(fileType)
+              ? "pptx"
+              :
           fileType.includes("audio") ||
           /\.(mp3|wav|m4a|aac|ogg)$/i.test(fileType)
             ? "audio"
@@ -205,6 +213,10 @@ function ReaderScreen() {
         </Button>
       </div>
     );
+  }
+
+  if (material.kind === "docx" || material.kind === "pptx") {
+    return <OfficeReaderScreen materialId={materialId} kind={material.kind} title={material.title} />;
   }
 
   if (material.kind === "audio" || material.kind === "video") {
@@ -372,6 +384,50 @@ function MediaPlayerScreen({
       </main>
     </div>
   );
+}
+
+function OfficeReaderScreen({ materialId, kind, title }: { materialId: string; kind: "docx" | "pptx"; title: string }) {
+  const [officeDocument, setOfficeDocument] = useState<OfficeDocument | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadOfficeDocument() {
+      setLoading(true);
+      setError("");
+      try {
+        let blob: Blob | undefined;
+        const offline = await getOfflineMaterial(materialId).catch(() => undefined);
+        if (offline) blob = offline.fileBlob;
+        if (!blob) {
+          const token = await getAccessToken();
+          if (!token) throw new Error("Please sign in to read this document.");
+          const response = await fetch(`${API_BASE_URL}/materials/${encodeURIComponent(materialId)}/file`, {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/octet-stream",
+              ...(await getMaterialOrganisationHeaders(materialId)),
+            },
+          });
+          if (!response.ok) throw new Error(response.status === 403 ? "You do not have permission to read this document." : `The document could not be loaded (${response.status}).`);
+          blob = await response.blob();
+        }
+        const parsed = await parseOfficeDocument(blob, kind);
+        if (!cancelled) setOfficeDocument({ ...parsed, title });
+      } catch (loadError) {
+        if (!cancelled) setError(loadError instanceof Error ? loadError.message : "The document could not be opened.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void loadOfficeDocument();
+    return () => { cancelled = true; };
+  }, [materialId, kind, title]);
+
+  if (loading) return <LoadingIndicator centered size="lg" label={`Opening ${kind.toUpperCase()}…`} className="min-h-screen" />;
+  if (error || !officeDocument) return <div className="mx-auto max-w-xl px-4 py-16"><Alert severity="error" title="Document could not be opened">{error || "No readable content was found."}</Alert><Button to={USER_ROUTES.favourites} variant="outline" className="mt-4">Back to library</Button></div>;
+  return <OfficeDocumentViewer officeDocument={officeDocument} materialId={materialId} />;
 }
 
 function TextReaderScreen({ materialId }: { materialId: string }) {
