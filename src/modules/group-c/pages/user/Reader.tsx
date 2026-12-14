@@ -6,6 +6,7 @@ import { supabase } from "../../../../services/supabase";
 import { getOfflineMaterial } from "../../../../group-d/offline/offlineMaterials";
 
 import { BookmarkButton } from "../../components/reader/BookmarkButton";
+import MediaPlayer from "../../components/reader/MediaPlayer";
 import { ReaderFavouriteButton } from "../../components/reader/ReaderFavouriteButton";
 import { OfflineActionsProvider } from "../../components/user/OfflineActionsContext";
 import { SaveOfflineToggle } from "../../components/user/SaveOfflineToggle";
@@ -66,16 +67,6 @@ interface MaterialDetails {
   kind: MediaKind;
 }
 
-/**
- * Determines the material type before mounting the text reader.
- *
- * First attempts to load metadata from Supabase.
- * If Supabase is unavailable, retrieves metadata from
- * Group D's existing offline storage.
- *
- * This allows the Group C reader to open saved PDFs and EPUBs
- * without requiring an internet connection.
- */
 function ReaderScreen() {
   const { id: materialId = "" } = useParams();
 
@@ -103,7 +94,6 @@ function ReaderScreen() {
           fileType: string;
         } | null = null;
 
-        // First attempt to retrieve the material from Supabase.
         try {
           const { data, error: queryError } = await supabase
             .from("materials")
@@ -111,9 +101,7 @@ function ReaderScreen() {
             .eq("id", materialId)
             .maybeSingle();
 
-          if (queryError) {
-            throw queryError;
-          }
+          if (queryError) throw queryError;
 
           if (data) {
             details = {
@@ -124,10 +112,8 @@ function ReaderScreen() {
           }
         } catch {
           // Supabase may be unavailable while offline.
-          // Continue and attempt to retrieve the locally saved material.
         }
 
-        // If online metadata is unavailable, retrieve the offline record.
         if (!details) {
           const offlineRecord = await getOfflineMaterial(materialId);
 
@@ -149,8 +135,6 @@ function ReaderScreen() {
         }
 
         const fileType = details.fileType;
-
-        // Identify the material type.
         const kind: MediaKind =
           fileType.includes("audio") ||
           /\.(mp3|wav|m4a|aac|ogg)$/i.test(fileType)
@@ -177,9 +161,7 @@ function ReaderScreen() {
           );
         }
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       }
     }
 
@@ -207,7 +189,6 @@ function ReaderScreen() {
         <Alert severity="error" title="We couldn’t open this material">
           {error || "Material details are unavailable."}
         </Alert>
-
         <Button to={USER_ROUTES.favourites} variant="outline" className="mt-4">
           Back to library
         </Button>
@@ -229,11 +210,6 @@ function ReaderScreen() {
   return <TextReaderScreen materialId={materialId} />;
 }
 
-/**
- * MP3 and MP4 player.
- * Uses the authenticated Group C file endpoint.
- * Does not modify or use Group D offline storage.
- */
 function MediaPlayerScreen({
   materialId,
   title,
@@ -250,18 +226,9 @@ function MediaPlayerScreen({
   const [mediaUrl, setMediaUrl] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [playing, setPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(1);
-
-  const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement>(null);
 
   useEffect(() => {
     let cancelled = false;
-    let objectUrl = "";
 
     async function loadMedia() {
       setLoading(true);
@@ -275,18 +242,17 @@ function MediaPlayerScreen({
         }
 
         const token = await getAccessToken();
-
         if (!token) {
           throw new Error("Please sign in to access this material.");
         }
 
         const response = await fetch(
-          `${API_BASE_URL}/materials/${encodeURIComponent(materialId)}/file`,
+          `${API_BASE_URL}/materials/${encodeURIComponent(materialId)}/playback-url`,
           {
-            method: "GET",
+            method: "POST",
             headers: {
               Authorization: `Bearer ${token}`,
-              Accept: kind === "audio" ? "audio/mpeg" : "video/mp4",
+              Accept: "application/json",
             },
           },
         );
@@ -304,19 +270,13 @@ function MediaPlayerScreen({
           throw new Error(message);
         }
 
-        const blob = await response.blob();
+        const body = (await response.json()) as { url?: string };
 
-        if (!blob.size) {
-          throw new Error("The media file is empty.");
+        if (!body.url) {
+          throw new Error("The server did not return a playback URL.");
         }
 
-        objectUrl = URL.createObjectURL(blob);
-
-        if (!cancelled) {
-          setMediaUrl(objectUrl);
-        } else {
-          URL.revokeObjectURL(objectUrl);
-        }
+        if (!cancelled) setMediaUrl(body.url);
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -326,9 +286,7 @@ function MediaPlayerScreen({
           );
         }
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       }
     }
 
@@ -336,70 +294,8 @@ function MediaPlayerScreen({
 
     return () => {
       cancelled = true;
-
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
     };
   }, [materialId, kind, online]);
-
-  useEffect(() => {
-    const media = mediaRef.current;
-
-    if (!media) return;
-
-    media.volume = volume;
-    media.muted = muted;
-    media.playbackRate = playbackRate;
-  }, [volume, muted, playbackRate]);
-
-  const formatTime = (seconds: number) => {
-    if (!Number.isFinite(seconds)) return "0:00";
-
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = Math.floor(seconds % 60);
-
-    return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
-  };
-
-  const togglePlayback = async () => {
-    const media = mediaRef.current;
-
-    if (!media) return;
-
-    if (media.paused) {
-      try {
-        await media.play();
-      } catch {
-        setError("Playback could not start. Please try again.");
-      }
-    } else {
-      media.pause();
-    }
-  };
-
-  const seek = (value: number) => {
-    const media = mediaRef.current;
-
-    if (!media || !Number.isFinite(media.duration)) return;
-
-    media.currentTime = value;
-    setCurrentTime(value);
-  };
-
-  const skip = (seconds: number) => {
-    const media = mediaRef.current;
-
-    if (!media) return;
-
-    const next = Math.max(
-      0,
-      Math.min(media.duration || 0, media.currentTime + seconds),
-    );
-
-    media.currentTime = next;
-    setCurrentTime(next);
-  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[#EFFAF7]">
@@ -416,11 +312,9 @@ function MediaPlayerScreen({
 
         <div className="min-w-0 flex-1">
           <h1 className="m-0 truncate font-serif text-xl">{title}</h1>
-
           <p className="m-0 truncate text-sm text-white/65">
             {author || (kind === "audio" ? "Audio material" : "Video material")}
           </p>
-
           <SyncStatusBadge className="text-white/75" />
         </div>
       </header>
@@ -438,7 +332,6 @@ function MediaPlayerScreen({
         {!loading && error && (
           <Alert severity="error" title="Media could not be opened">
             {error}
-
             <div className="mt-3">
               <Button
                 size="sm"
@@ -452,153 +345,18 @@ function MediaPlayerScreen({
         )}
 
         {!loading && !error && mediaUrl && (
-          <>
-            {kind === "video" ? (
-              <div className="overflow-hidden rounded-xl bg-black shadow-lg">
-                <video
-                  ref={(element) => {
-                    mediaRef.current = element;
-                  }}
-                  src={mediaUrl}
-                  controls
-                  playsInline
-                  className="aspect-video w-full"
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onTimeUpdate={(event) =>
-                    setCurrentTime(event.currentTarget.currentTime)
-                  }
-                  onLoadedMetadata={(event) =>
-                    setDuration(event.currentTarget.duration)
-                  }
-                  onEnded={() => setPlaying(false)}
-                >
-                  Your browser does not support video playback.
-                </video>
-              </div>
-            ) : (
-              <div className="mx-auto w-full max-w-2xl rounded-2xl border border-[#DBE9E5] bg-white p-6 shadow-sm sm:p-10">
-                <div className="mb-8 flex flex-col items-center text-center">
-                  <div className="mb-5 flex h-28 w-28 items-center justify-center rounded-full bg-[#E3F3EF]">
-                    <span className="text-5xl" aria-hidden="true">
-                      ♫
-                    </span>
-                  </div>
-
-                  <h2 className="text-2xl font-semibold text-[#092F2C]">
-                    {title}
-                  </h2>
-
-                  <p className="mt-2 text-sm text-[#6A7F7B]">
-                    {author || "Audio material"}
-                  </p>
-                </div>
-
-                <audio
-                  ref={(element) => {
-                    mediaRef.current = element;
-                  }}
-                  src={mediaUrl}
-                  preload="metadata"
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onTimeUpdate={(event) =>
-                    setCurrentTime(event.currentTarget.currentTime)
-                  }
-                  onLoadedMetadata={(event) =>
-                    setDuration(event.currentTarget.duration)
-                  }
-                  onEnded={() => setPlaying(false)}
-                />
-
-                <div className="mb-3 flex items-center gap-3 text-xs text-[#6A7F7B]">
-                  <span>{formatTime(currentTime)}</span>
-
-                  <input
-                    aria-label="Seek audio"
-                    type="range"
-                    min={0}
-                    max={duration || 0}
-                    step={0.1}
-                    value={Math.min(currentTime, duration || 0)}
-                    onChange={(event) => seek(Number(event.target.value))}
-                    className="min-w-0 flex-1 accent-[#0B7A63]"
-                  />
-
-                  <span>{formatTime(duration)}</span>
-                </div>
-
-                <div className="flex items-center justify-center gap-6">
-                  <button
-                    type="button"
-                    onClick={() => skip(-10)}
-                    className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
-                    aria-label="Rewind 10 seconds"
-                  >
-                    -15s
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void togglePlayback()}
-                    className="flex h-14 w-14 items-center justify-center rounded-full bg-[#0B7A63] text-2xl text-white hover:bg-[#0F5A50]"
-                    aria-label={playing ? "Pause audio" : "Play audio"}
-                  >
-                    {playing ? "Ⅱ" : "▶"}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => skip(10)}
-                    className="rounded-full px-3 py-2 text-sm font-medium text-[#092F2C] hover:bg-[#E3F3EF]"
-                    aria-label="Forward 10 seconds"
-                  >
-                    +15s
-                  </button>
-                </div>
-
-                <div className="mt-5 flex items-center justify-center gap-3 text-sm text-[#092F2C]">
-                  <label htmlFor="audio-playback-speed">Playback speed</label>
-                  <select id="audio-playback-speed" value={playbackRate} onChange={(event) => setPlaybackRate(Number(event.target.value))} className="rounded-lg border border-[#DBE9E5] bg-white px-3 py-2">
-                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => <option key={rate} value={rate}>{rate}x</option>)}
-                  </select>
-                </div>
-                <div className="mt-8 flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setMuted((value) => !value)}
-                    className="text-sm text-[#092F2C]"
-                  >
-                    {muted ? "Unmute" : "Mute"}
-                  </button>
-
-                  <input
-                    aria-label="Volume"
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={muted ? 0 : volume}
-                    onChange={(event) => {
-                      setVolume(Number(event.target.value));
-                      setMuted(false);
-                    }}
-                    className="w-full accent-[#0B7A63]"
-                  />
-                </div>
-              </div>
-            )}
-          </>
+          <MediaPlayer
+            src={mediaUrl}
+            kind={kind}
+            title={title}
+            author={author}
+          />
         )}
       </main>
     </div>
   );
 }
 
-/**
- * Existing PDF and EPUB reader.
- * Its existing Group C functionality remains unchanged.
- */
 function TextReaderScreen({ materialId }: { materialId: string }) {
   const [params] = useSearchParams();
   const initialPage = Number(params.get("page")) || undefined;
@@ -616,7 +374,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
   const [fontScale, setFontScale] = useState<number>(
     FONT_SCALES[prefs.reading.fontSizeIndex] ?? 1,
   );
-
   const [selection, setSelection] = useState<TextSelectionInfo | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -640,7 +397,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
 
     try {
       await setFavourite(materialId, next);
-
       setToast({
         variant: "success",
         message: next
@@ -649,7 +405,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
       });
     } catch {
       setFavouriteState(!next);
-
       setToast({
         variant: "error",
         message: "We couldn’t update your favourites. Please try again.",
@@ -658,7 +413,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
   }, [favourite, materialId]);
 
   const scroller = useRef<HTMLElement>(null);
-
   const closeToast = useCallback(() => setToast(null), []);
 
   const report = useCallback((result: ActionResult) => {
@@ -674,16 +428,12 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
 
   const handleFontScale = (scale: number) => {
     setFontScale(scale);
-
     const index = FONT_SCALES.findIndex((value) => value === scale);
 
     if (index !== -1) {
       update((current) => ({
         ...current,
-        reading: {
-          ...current.reading,
-          fontSizeIndex: index,
-        },
+        reading: { ...current.reading, fontSizeIndex: index },
       }));
     }
   };
@@ -701,7 +451,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-
       if (editor || !target) return;
 
       if (
@@ -729,7 +478,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
     };
 
     window.addEventListener("keydown", handleKeyDown);
-
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [goTo, page, editor]);
 
@@ -770,21 +518,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
               >
                 Try again
               </Button>
-
-              {/selectable text/i.test(reader.error) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  to={
-                    online
-                      ? `/material/${encodeURIComponent(materialId)}`
-                      : `/offline-viewer/${encodeURIComponent(materialId)}`
-                  }
-                >
-                  View pages
-                </Button>
-              )}
-
               <Button size="sm" variant="text" to={USER_ROUTES.favourites}>
                 Back to library
               </Button>
@@ -803,7 +536,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
         <Alert severity="error" title="No reading content available">
           This material does not currently contain any readable pages.
         </Alert>
-
         <Button to={USER_ROUTES.favourites} variant="outline" className="mt-4">
           Back to library
         </Button>
@@ -819,7 +551,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
         <Alert severity="error" title="Page unavailable">
           The requested page could not be found.
         </Alert>
-
         <Button variant="outline" className="mt-4" onClick={() => goTo(1)}>
           Return to first page
         </Button>
@@ -828,7 +559,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
   }
 
   const chapter = doc.chapters.find((item) => item.id === current.chapterId);
-
   const bookmarked = reader.bookmarks.some(
     (bookmark) => bookmark.page === page,
   );
@@ -852,11 +582,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
       }}
       onEditNote={(note) => {
         setPanelOpen(false);
-        setEditor({
-          page: note.page,
-          quote: note.quote,
-          note,
-        });
+        setEditor({ page: note.page, quote: note.quote, note });
       }}
       onDeleteNote={async (id) => report(await reader.removeNote(id))}
       onDeleteBookmark={async (id) => report(await reader.removeBookmark(id))}
@@ -893,12 +619,10 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
           <h1 className="m-0 truncate font-serif text-[20px] font-medium leading-tight">
             {doc.title}
           </h1>
-
           <p className="m-0 truncate text-[13px] text-white/65">
             {doc.author} · {doc.format} ·{" "}
             {reader.source === "offline" ? "Saved on this device" : "Online"}
           </p>
-
           <SyncStatusBadge className="text-white/75" />
         </div>
 
@@ -955,7 +679,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
 
       <div className="flex min-h-0 flex-1">
         {isDesktop && panel()}
-
         <main
           ref={scroller}
           className="flex-1 overflow-y-auto px-3 pb-28 pt-8 sm:px-6"
@@ -1017,11 +740,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
           selection={selection}
           onHighlight={(color) => void applyHighlight(color)}
           onAddNote={() => {
-            setEditor({
-              page: selection.page,
-              quote: selection.text,
-            });
-
+            setEditor({ page: selection.page, quote: selection.text });
             setSelection(null);
             window.getSelection()?.removeAllRanges();
           }}
@@ -1050,10 +769,7 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
           });
 
           report(result);
-
-          if (result.ok) {
-            setEditor(null);
-          }
+          if (result.ok) setEditor(null);
         }}
       />
 
@@ -1067,9 +783,6 @@ function TextReaderScreen({ materialId }: { materialId: string }) {
   );
 }
 
-/**
- * Keeps the existing Group D offline actions provider.
- */
 export function Reader() {
   return (
     <OfflineActionsProvider>

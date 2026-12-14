@@ -11,6 +11,7 @@ const {
   DeleteObjectCommand,
   GetObjectCommand,
 } = require('@aws-sdk/client-s3');
+const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -725,8 +726,23 @@ app.get(
     try {
       const material = await readableMaterial(req.accessToken, req.params.id);
       if (!material || material.status !== 'published') return res.status(404).json({ error: 'Material not found.' });
+
+      // Group B tenant boundary: the optional active organisation must match,
+      // and the physical R2 object must always belong to the material owner.
+      const activeOrgId = req.headers['x-organisation-id'];
+      if (activeOrgId && String(activeOrgId) !== String(material.organisation_id)) {
+        console.error(`SECURITY ALERT: Active Org (${activeOrgId}) tried to access material from Org (${material.organisation_id}).`);
+        return res.status(403).json({ error: 'Access denied: Material belongs to a different organisation.' });
+      }
+
       const object = resolveStoredObject(material.file_url);
       if (!object) return res.status(404).json({ error: 'The stored file could not be located.' });
+
+      const expectedPrefix = `org-${material.organisation_id}/`;
+      if (!object.key.startsWith(expectedPrefix)) {
+        console.error(`SECURITY ALERT: Cross-org access attempted. Material Org: ${material.organisation_id}, File Path: ${object.key}`);
+        return res.status(403).json({ error: 'Access denied: File path does not match organisation.' });
+      }
 
       // HTTP Range support (single byte range) so readers can open large PDFs without downloading the whole file.
       let range;
@@ -770,6 +786,61 @@ app.get(
   },
 );
 
+// Issue a short-lived playback URL after verifying the signed-in user's access.
+// The browser can use this URL directly for Range-based video playback.
+app.post(
+  "/api/materials/:id/playback-url",
+  rateLimit({ limit: 60, keyPrefix: "media-playback-url" }),
+  requiredServerConfig,
+  authenticate,
+  async (req, res) => {
+    try {
+      const material = await readableMaterial(req.accessToken, req.params.id);
+      if (!material || material.status !== "published") {
+        return res.status(404).json({ error: "Material not found." });
+      }
+
+      const activeOrgId = req.headers['x-organisation-id'];
+      if (activeOrgId && String(activeOrgId) !== String(material.organisation_id)) {
+        return res.status(403).json({ error: "Access denied: Material belongs to a different organisation." });
+      }
+
+      const object = resolveStoredObject(material.file_url);
+      if (!object) {
+        return res
+          .status(404)
+          .json({ error: "The stored file could not be located." });
+      }
+
+      const expectedPrefix = `org-${material.organisation_id}/`;
+      if (!object.key.startsWith(expectedPrefix)) {
+        console.error(`SECURITY ALERT: Playback URL cross-org path rejected for material ${material.id}.`);
+        return res.status(403).json({ error: "Access denied: File path does not match organisation." });
+      }
+
+      const expiresIn = 3600;
+      const url = await getSignedUrl(
+        r2,
+        new GetObjectCommand({
+          Bucket: object.bucket,
+          Key: object.key,
+          ResponseContentDisposition: "inline",
+          ...(material.file_type
+            ? { ResponseContentType: material.file_type }
+            : {}),
+        }),
+        { expiresIn },
+      );
+
+      return res.json({ url, expiresIn });
+    } catch (error) {
+      console.error("Playback URL creation failed:", error.message);
+      return res
+        .status(502)
+        .json({ error: "Could not prepare this media for playback." });
+    }
+  },
+);
 // Group C contract: issue an offline download grant.
 app.post(
   '/api/offline/materials/:id/download',
