@@ -90,6 +90,15 @@ function formatMaterialType(fileType: string | null | undefined): string {
 
 export const readingProgressService = {
   /**
+   * Records that the signed-in user opened reading material today.
+   * Multiple opens on the same date count as one streak day.
+   */
+  async markActivity(): Promise<void> {
+    const userId = await currentUserId();
+    await recordReadingActivity(userId);
+  },
+
+  /**
    * Retrieves the most recent reading position.
    * Unsynced local progress takes priority over server progress.
    */
@@ -161,7 +170,6 @@ export const readingProgressService = {
       .order("updated_at", { ascending: false });
 
     if (progressError) throw progressError;
-
     if (!progressRows?.length) return [];
 
     const materialIds = [
@@ -213,6 +221,7 @@ export const readingProgressService = {
       .delete()
       .eq("user_id", userId)
       .eq("material_id", materialId);
+
     if (error) throw error;
   },
 
@@ -223,6 +232,7 @@ export const readingProgressService = {
       .from("reading_progress")
       .delete()
       .eq("user_id", userId);
+
     if (error) throw error;
   },
 
