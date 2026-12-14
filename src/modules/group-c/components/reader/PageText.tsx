@@ -375,10 +375,14 @@ export function PageText({
         }}
       >
         {page.loading && (
-          <p role="status" className={cx("m-0 text-center text-[0.8em]", theme.muted)}>
+          <p
+            role="status"
+            className={cx("m-0 text-center text-[0.8em]", theme.muted)}
+          >
             Loading this page…
           </p>
         )}
+
         {page.paragraphs.map((paragraph, index) => (
           <p
             key={`${page.number}-${index}`}
