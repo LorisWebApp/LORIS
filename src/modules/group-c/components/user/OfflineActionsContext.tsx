@@ -116,9 +116,13 @@ export function OfflineActionsProvider({ children }: { children: ReactNode }) {
           .maybeSingle();
         if (materialLookupError) throw materialLookupError;
         if (!materialRecord) throw new Error("The material could not be found.");
-        const organisationHeaders = materialRecord.organisation_id == null
-          ? {}
-          : { "X-Organisation-Id": String(materialRecord.organisation_id) };
+        // Use a consistently typed header map: the conditional object union above
+        // inferred an optional `undefined` header value, which is not a valid
+        // HeadersInit under the production TypeScript compiler.
+        const organisationHeaders: Record<string, string> = {};
+        if (materialRecord.organisation_id != null) {
+          organisationHeaders["X-Organisation-Id"] = String(materialRecord.organisation_id);
+        }
 
         const grantResponse = await fetch(
           `${apiBase}/api/offline/materials/${encodeURIComponent(id)}/download`,
