@@ -22,7 +22,7 @@ const parseXml = (xml: string): Document => {
   return parsed;
 };
 
-const descendants = (node: ParentNode, localName: string): Element[] =>
+const descendants = (node: Document | Element, localName: string): Element[] =>
   Array.from(node.getElementsByTagNameNS("*", localName));
 
 const mimeFor = (path: string): string => {
