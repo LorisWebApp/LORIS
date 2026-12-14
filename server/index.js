@@ -298,6 +298,50 @@ function resolveStoredObject(publicUrl) {
   return null;
 }
 
+// Older DOCX/PPTX uploads may predate Group B's org-{id}/ object-key layout.
+// A user-token RLS lookup plus the matching tenant header has already proven
+// access to this material before this migration is called. Move that exact
+// legacy object into the tenant namespace, then update only this material row.
+async function migrateLegacyOfficeObject(material, object) {
+  const organisationId = material.organisation_id;
+  if (organisationId == null) throw new Error('This Office document has no organisation owner assigned.');
+  const extension = require('node:path').extname(material.file_url || '').toLowerCase();
+  if (!['.docx', '.pptx'].includes(extension)) return null;
+  const definition = bucketDefinitions.find((item) => item.bucket === object.bucket);
+  if (!definition?.publicUrl) throw new Error('The Office document storage URL is not configured.');
+
+  const source = await r2.send(new GetObjectCommand({ Bucket: object.bucket, Key: object.key }));
+  if (!source.Body) throw new Error('The Office document could not be read from storage.');
+  const newKey = getObjectKey(organisationId, extension);
+  try {
+    await r2.send(new PutObjectCommand({
+      Bucket: object.bucket,
+      Key: newKey,
+      Body: source.Body,
+      ...(source.ContentLength != null ? { ContentLength: source.ContentLength } : {}),
+      ContentType: source.ContentType || material.file_type || 'application/octet-stream',
+      Metadata: { organisationid: String(organisationId), migrated: 'true' },
+    }));
+    const newUrl = `${definition.publicUrl.replace(/\/$/, '')}/${newKey}`;
+    const query = new URLSearchParams({ select: 'id', id: `eq.${material.id}`, organisation_id: `eq.${organisationId}` });
+    const updatedRows = await supabaseRest(`materials?${query.toString()}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ file_url: newUrl }),
+    });
+    if (!Array.isArray(updatedRows) || updatedRows.length !== 1) {
+      throw new Error('The Office document storage reference could not be updated.');
+    }
+    // Do not delete the legacy key here: it may be referenced by an older
+    // record. The tenant-scoped copy is now the canonical object for this row.
+    material.file_url = newUrl;
+    return { bucket: object.bucket, key: newKey };
+  } catch (error) {
+    await r2.send(new DeleteObjectCommand({ Bucket: object.bucket, Key: newKey })).catch(() => {});
+    throw error;
+  }
+}
+
 function requireOrganisationAdmin(req, res, next) {
   const organisationId = req.headers['x-organisation-id'];
   if (!organisationId) return res.status(400).json({ error: 'X-Organisation-Id header is required.' });
@@ -752,15 +796,26 @@ app.get(
       // and the physical R2 object must always belong to the material owner.
       if (!validateMaterialOrganisation(req, res, material)) return;
 
-      const object = resolveStoredObject(material.file_url);
+      let object = resolveStoredObject(material.file_url);
       if (!object) return res.status(404).json({ error: 'The stored file could not be located.' });
 
       const expectedPrefix = material.organisation_id == null
         ? null
         : `org-${material.organisation_id}/`;
       if (expectedPrefix && !object.key.startsWith(expectedPrefix)) {
-        console.error(`SECURITY ALERT: Cross-org access attempted. Material Org: ${material.organisation_id}, File Path: ${object.key}`);
-        return res.status(403).json({ error: 'Access denied: File path does not match organisation.' });
+        const extension = require('node:path').extname(material.file_url || '').toLowerCase();
+        if (['.docx', '.pptx'].includes(extension)) {
+          try {
+            object = await migrateLegacyOfficeObject(material, object);
+          } catch (migrationError) {
+            console.error(`Office tenant migration failed for material ${material.id}:`, migrationError.message);
+            return res.status(502).json({ error: 'This Office document needs a storage migration before it can be opened. Please contact your organisation administrator.' });
+          }
+        }
+        if (!object || !object.key.startsWith(expectedPrefix)) {
+          console.error(`SECURITY ALERT: Cross-org access attempted. Material Org: ${material.organisation_id}, File Path: ${object?.key || 'unresolved'}`);
+          return res.status(403).json({ error: 'Access denied: Office document is not stored in its organisation folder.' });
+        }
       }
 
       // HTTP Range support (single byte range) so readers can open large PDFs without downloading the whole file.

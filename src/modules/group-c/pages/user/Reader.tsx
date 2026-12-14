@@ -410,7 +410,16 @@ function OfficeReaderScreen({ materialId, kind, title }: { materialId: string; k
               ...(await getMaterialOrganisationHeaders(materialId)),
             },
           });
-          if (!response.ok) throw new Error(response.status === 403 ? "You do not have permission to read this document." : `The document could not be loaded (${response.status}).`);
+          if (!response.ok) {
+            let message = `The document could not be loaded (${response.status}).`;
+            try {
+              const body = await response.json() as { error?: string; message?: string };
+              message = body.error || body.message || message;
+            } catch {
+              if (response.status === 403) message = "You do not have permission to read this document.";
+            }
+            throw new Error(message);
+          }
           blob = await response.blob();
         }
         const parsed = await parseOfficeDocument(blob, kind);

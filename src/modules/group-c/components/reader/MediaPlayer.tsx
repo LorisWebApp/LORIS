@@ -35,17 +35,35 @@ export default function MediaPlayer({
   const [muted, setMuted] = useState(false);
 
   useEffect(() => {
-    const syncFullscreen = () => setFullscreen(document.fullscreenElement === playerRef.current);
+    const syncFullscreen = () => {
+      // The player section itself is the fullscreen element. This gives the
+      // video and every LORIS control the full viewport, not just the video.
+      setFullscreen(document.fullscreenElement === playerRef.current);
+    };
     document.addEventListener("fullscreenchange", syncFullscreen);
     return () => document.removeEventListener("fullscreenchange", syncFullscreen);
   }, []);
 
   const toggleFullscreen = async () => {
+    const player = playerRef.current;
+    if (!player) return;
+
     try {
-      if (document.fullscreenElement === playerRef.current) await document.exitFullscreen();
-      else await playerRef.current?.requestFullscreen();
+      if (document.fullscreenElement === player) {
+        await document.exitFullscreen();
+        return;
+      }
+
+      // Request fullscreen on the complete player, not the <video> element.
+      // Keep the custom LORIS controls rendered in fullscreen; switching the
+      // native controls attribute during the transition can interrupt playback.
+      if (player.requestFullscreen) {
+        await player.requestFullscreen();
+      } else {
+        throw new Error("Fullscreen API is not supported");
+      }
     } catch {
-      setPlaybackError("Fullscreen mode is not available in this browser.");
+      setPlaybackError("Fullscreen is unavailable in this browser or requires a secure (HTTPS) page.");
     }
   };
 
@@ -129,8 +147,12 @@ export default function MediaPlayer({
   };
 
   return (
-    <section ref={playerRef} className={`mx-auto w-full max-w-4xl rounded-xl bg-[#092F2C] p-4 text-white shadow-lg sm:p-6 ${fullscreen ? "h-screen max-w-none overflow-auto rounded-none" : ""}`}>
-      <div className="mb-4 flex items-start justify-between gap-3">
+    <section
+      ref={playerRef}
+      className={`mx-auto w-full max-w-4xl rounded-xl bg-[#092F2C] p-4 text-white shadow-lg sm:p-6 ${fullscreen ? "!m-0 !flex !h-[100dvh] !w-screen !max-w-none !flex-col !overflow-hidden !rounded-none !p-3 sm:!p-5" : ""}`}
+      style={fullscreen ? { height: "100dvh", width: "100vw", maxWidth: "none" } : undefined}
+    >
+      <div className={`mb-4 flex shrink-0 items-start justify-between gap-3 ${fullscreen ? "max-h-16" : ""}`}>
         <div className="min-w-0"><h2 className="m-0 truncate text-lg font-semibold">{title}</h2>
         {author && <p className="mt-1 text-sm text-white/70">{author}</p>}</div>
         {kind === "video" && <button type="button" onClick={() => void toggleFullscreen()} className="shrink-0 rounded-md p-2 hover:bg-white/10" aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"} title={fullscreen ? "Exit fullscreen" : "Fullscreen"}>{fullscreen ? <Minimize size={20}/> : <Maximize size={20}/>}</button>}
@@ -143,8 +165,12 @@ export default function MediaPlayer({
           }}
           src={src}
           playsInline
+          // Keep native controls disabled so they do not replace or disrupt the
+          // LORIS transport, seek, volume and speed controls in fullscreen.
+          controls={false}
           preload="metadata"
-          className="mb-5 aspect-video w-full rounded-lg bg-black"
+          className={`w-full rounded-lg bg-black ${fullscreen ? "mb-3 min-h-0 min-w-0 flex-1 aspect-auto object-contain" : "mb-5 aspect-video"}`}
+          style={fullscreen ? { minHeight: 0, maxHeight: "none", flexBasis: 0, objectFit: "contain" } : undefined}
           {...mediaEvents}
         >
           Your browser does not support video playback.
@@ -166,7 +192,7 @@ export default function MediaPlayer({
         </p>
       )}
 
-      <div className="flex items-center gap-3 text-xs text-white/75">
+      <div className="flex shrink-0 items-center gap-3 text-xs text-white/75">
         <span className="min-w-10">{formatTime(currentTime)}</span>
         <input
           type="range"
@@ -182,7 +208,7 @@ export default function MediaPlayer({
         <span className="min-w-10 text-right">{formatTime(duration)}</span>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-sm text-white/80">
+      <div className="mt-4 flex shrink-0 flex-wrap items-center justify-between gap-4 text-sm text-white/80">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -224,7 +250,7 @@ export default function MediaPlayer({
         </div>
       </div>
 
-      <div className="mt-4 flex items-center justify-center gap-5 sm:gap-8">
+      <div className="mt-4 flex shrink-0 items-center justify-center gap-5 sm:gap-8">
         <button
           type="button"
           onClick={() => seek(currentTime - 10)}
