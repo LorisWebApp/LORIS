@@ -32,13 +32,15 @@ function Cover({ item, index }: { item: CarouselMaterial; index: number }) {
 
 const CSS = `
 @keyframes loris-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-@keyframes loris-float{0%,100%{transform:translateY(0) rotate(var(--r))}50%{transform:translateY(-10px) rotate(calc(var(--r)*-1))}}
-.loris-mask{-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+@keyframes loris-float{0%,100%{transform:translateY(0) rotate(var(--r))}50%{transform:translateY(-14px) rotate(calc(var(--r)*-1))}}
+.loris-mask{-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);perspective:1200px}
 .loris-track{animation:loris-marquee var(--dur) linear infinite;width:max-content}
 .loris-mask:hover .loris-track,.loris-mask:focus-within .loris-track{animation-play-state:paused}
-.loris-book{animation:loris-float 6s ease-in-out infinite;animation-delay:var(--d)}
-.loris-book:hover{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){.loris-track,.loris-book{animation:none}.loris-mask{overflow-x:auto}}
+.loris-float{animation:loris-float 5s ease-in-out infinite;animation-delay:var(--d)}
+.loris-book{transform-style:preserve-3d;transition:transform .45s cubic-bezier(.2,.8,.2,1),box-shadow .45s}
+.loris-book:hover{transform:translateY(-12px) rotateY(-10deg) scale(1.05)}
+.loris-float:hover{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.loris-float{animation:none}}
 `;
 
 /**
@@ -64,7 +66,7 @@ export function MaterialCarousel({
   const base = items ?? [];
   const reps = base.length ? Math.max(1, Math.ceil(8 / base.length)) : 0;
   const set = Array.from({ length: reps }, () => base).flat();
-  const duration = Math.max(30, set.length * 5);
+  const duration = Math.max(24, set.length * 3.5);
 
   return (
     <section aria-label={title}>
@@ -91,12 +93,12 @@ export function MaterialCarousel({
             {[...set, ...set].map((item, i) => {
               const dup = i >= set.length;
               return (
-                <li key={`${item.id}-${i}`} aria-hidden={dup || undefined} className="w-[200px] shrink-0 sm:w-[220px]">
+                <li key={`${item.id}-${i}`} aria-hidden={dup || undefined} className="loris-float w-[220px] shrink-0 sm:w-[250px]" style={{ ['--r' as string]: `${i % 2 ? 1.2 : -1.2}deg`, ['--d' as string]: `${(i % 5) * -1}s` }}>
                   <Link
                     to={`/material/${item.id}`}
                     tabIndex={dup ? -1 : 0}
-                    className="loris-book group block overflow-hidden rounded-2xl border border-line bg-white text-inherit no-underline shadow-[0_10px_30px_-12px_rgba(9,47,44,0.35)] transition-shadow hover:shadow-[0_24px_50px_-16px_rgba(9,47,44,0.45)]"
-                    style={{ ['--r' as string]: `${i % 2 ? 0.8 : -0.8}deg`, ['--d' as string]: `${(i % 5) * -1.2}s` }}
+                    className="loris-book group block overflow-hidden rounded-2xl ring-1 ring-black/5 border border-line bg-white text-inherit no-underline shadow-[0_10px_30px_-12px_rgba(9,47,44,0.35)] transition-shadow hover:shadow-[0_24px_50px_-16px_rgba(9,47,44,0.45)]"
+                   
                   >
                     <div className="relative aspect-[3/4] overflow-hidden">
                       <Cover item={item} index={i} />
