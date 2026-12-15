@@ -424,7 +424,7 @@ export default function LandingPage() {
             )}
             {/* Only shown when real favourite/reader activity exists. No invented rankings. */}
             {popular && popular.length > 0 && (
-              <MaterialCarousel eyebrow="Most loved" title="Popular learning materials" items={popular.map(toCarouselItem)} seeAllTo="/catalogue" />
+              <MaterialCarousel eyebrow="Most loved" title="Popular learning materials" items={popular.map(toCarouselItem)} seeAllTo="/catalogue" reverse />
             )}
           </div>
           <div className="mt-10 text-center"><Btn to="/catalogue" variant="outline" icon>Explore All Resources</Btn></div>

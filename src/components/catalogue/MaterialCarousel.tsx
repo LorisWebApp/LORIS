@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpenText, ChevronLeft, ChevronRight } from 'lucide-react';
+import { BookOpenText } from 'lucide-react';
 
 export interface CarouselMaterial {
   id: string;
@@ -31,9 +30,20 @@ function Cover({ item, index }: { item: CarouselMaterial; index: number }) {
   );
 }
 
+const CSS = `
+@keyframes loris-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes loris-float{0%,100%{transform:translateY(0) rotate(var(--r))}50%{transform:translateY(-10px) rotate(calc(var(--r)*-1))}}
+.loris-mask{-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.loris-track{animation:loris-marquee var(--dur) linear infinite;width:max-content}
+.loris-mask:hover .loris-track,.loris-mask:focus-within .loris-track{animation-play-state:paused}
+.loris-book{animation:loris-float 6s ease-in-out infinite;animation-delay:var(--d)}
+.loris-book:hover{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.loris-track,.loris-book{animation:none}.loris-mask{overflow-x:auto}}
+`;
+
 /**
- * Horizontally scrollable row of materials (cover, title, author, category). Touch/trackpad scrolling works
- * everywhere; the arrow buttons appear on wider screens. Each card opens the material's details page.
+ * Auto-moving marquee of materials. Drifts continuously, each book gently floats, and everything pauses on
+ * hover/focus so cards stay clickable. `reverse` flips direction (handy when stacking two carousels).
  */
 export function MaterialCarousel({
   eyebrow,
@@ -41,78 +51,69 @@ export function MaterialCarousel({
   items,
   loading = false,
   seeAllTo,
+  reverse = false,
 }: {
   eyebrow?: string;
   title: string;
   items: CarouselMaterial[] | null;
   loading?: boolean;
   seeAllTo?: string;
+  reverse?: boolean;
 }) {
-  const trackRef = useRef<HTMLUListElement>(null);
-  const [canPrev, setCanPrev] = useState(false);
-  const [canNext, setCanNext] = useState(false);
-
-  const update = useCallback(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    setCanPrev(el.scrollLeft > 4);
-    setCanNext(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
-  }, []);
-
-  useEffect(() => {
-    update();
-    const el = trackRef.current;
-    window.addEventListener('resize', update);
-    el?.addEventListener('scroll', update, { passive: true });
-    return () => { window.removeEventListener('resize', update); el?.removeEventListener('scroll', update); };
-  }, [update, items]);
-
-  const scrollByPage = (direction: 1 | -1) => {
-    const el = trackRef.current;
-    if (el) el.scrollBy({ left: direction * el.clientWidth * 0.85, behavior: 'smooth' });
-  };
-
-  const arrow = 'hidden size-10 items-center justify-center rounded-full border border-line bg-white text-deep shadow-sm transition hover:bg-mint disabled:cursor-default disabled:opacity-30 md:inline-flex';
+  // Repeat the list until a "set" is wide enough, then render the set twice for a seamless loop.
+  const base = items ?? [];
+  const reps = base.length ? Math.max(1, Math.ceil(8 / base.length)) : 0;
+  const set = Array.from({ length: reps }, () => base).flat();
+  const duration = Math.max(30, set.length * 5);
 
   return (
     <section aria-label={title}>
+      <style>{CSS}</style>
       <div className="flex items-end justify-between gap-4">
         <div>
           {eyebrow && <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand">{eyebrow}</p>}
           <h3 className="mt-2 font-serif text-3xl sm:text-4xl">{title}</h3>
         </div>
-        <div className="flex items-center gap-2">
-          {seeAllTo && <Link to={seeAllTo} className="mr-2 hidden font-semibold text-brand no-underline hover:underline sm:inline">See all</Link>}
-          <button type="button" className={arrow} onClick={() => scrollByPage(-1)} disabled={!canPrev} aria-label={`Scroll ${title} left`}><ChevronLeft size={18} /></button>
-          <button type="button" className={arrow} onClick={() => scrollByPage(1)} disabled={!canNext} aria-label={`Scroll ${title} right`}><ChevronRight size={18} /></button>
-        </div>
+        {seeAllTo && <Link to={seeAllTo} className="font-semibold text-brand no-underline hover:underline">See all</Link>}
       </div>
 
-      <ul
-        ref={trackRef}
-        className="mt-6 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth pb-4 [scrollbar-width:thin]"
-        tabIndex={0}
-        aria-label={`${title}, scroll horizontally`}
-      >
-        {(loading || items === null) && [0, 1, 2, 3, 4].map((i) => (
-          <li key={i} className="h-[330px] w-[200px] shrink-0 animate-pulse rounded-2xl border border-line bg-white sm:w-[220px]" />
-        ))}
-        {items?.map((item, index) => (
-          <li key={item.id} className="w-[200px] shrink-0 snap-start sm:w-[220px]">
-            <Link
-              to={`/material/${item.id}`}
-              className="group block h-full overflow-hidden rounded-2xl border border-line bg-white text-inherit no-underline shadow-[0_2px_12px_rgba(9,47,44,0.05)] transition hover:-translate-y-1 hover:shadow-[0_18px_40px_-18px_rgba(9,47,44,0.25)]"
-            >
-              <div className="aspect-[3/4] overflow-hidden"><Cover item={item} index={index} /></div>
-              <div className="p-4">
-                <h4 className="line-clamp-2 font-serif text-lg leading-snug">{item.title}</h4>
-                <p className="mt-1 line-clamp-1 text-sm text-muted">{item.author || 'Unknown author'}</p>
-                <p className="mt-2 line-clamp-1 text-[11px] font-bold uppercase tracking-[0.14em] text-brand">{item.category || 'General'}</p>
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <div className="loris-mask -mx-5 mt-6 overflow-hidden px-5 py-6 lg:-mx-8 lg:px-8">
+        {(loading || items === null) ? (
+          <div className="flex gap-6">
+            {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-[330px] w-[200px] shrink-0 animate-pulse rounded-2xl border border-line bg-white sm:w-[220px]" />)}
+          </div>
+        ) : (
+          <ul
+            className="loris-track flex gap-6"
+            style={{ ['--dur' as string]: `${duration}s`, animationDirection: reverse ? 'reverse' : 'normal' }}
+            aria-label={title}
+          >
+            {[...set, ...set].map((item, i) => {
+              const dup = i >= set.length;
+              return (
+                <li key={`${item.id}-${i}`} aria-hidden={dup || undefined} className="w-[200px] shrink-0 sm:w-[220px]">
+                  <Link
+                    to={`/material/${item.id}`}
+                    tabIndex={dup ? -1 : 0}
+                    className="loris-book group block overflow-hidden rounded-2xl border border-line bg-white text-inherit no-underline shadow-[0_10px_30px_-12px_rgba(9,47,44,0.35)] transition-shadow hover:shadow-[0_24px_50px_-16px_rgba(9,47,44,0.45)]"
+                    style={{ ['--r' as string]: `${i % 2 ? 0.8 : -0.8}deg`, ['--d' as string]: `${(i % 5) * -1.2}s` }}
+                  >
+                    <div className="relative aspect-[3/4] overflow-hidden">
+                      <Cover item={item} index={i} />
+                      <span className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/25 to-transparent" />
+                    </div>
+                    <div className="p-4">
+                      <h4 className="line-clamp-2 font-serif text-lg leading-snug">{item.title}</h4>
+                      <p className="mt-1 line-clamp-1 text-sm text-muted">{item.author || 'Unknown author'}</p>
+                      <p className="mt-2 line-clamp-1 text-[11px] font-bold uppercase tracking-[0.14em] text-brand">{item.category || 'General'}</p>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }
