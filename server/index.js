@@ -1079,7 +1079,7 @@ app.post(
 // Sends through Resend's HTTP API when RESEND_API_KEY is set; otherwise reports that no email was sent.
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
 const EMAIL_FROM = process.env.EMAIL_FROM || '';
-const APP_URL = (process.env.APP_URL || [...allowedOrigins][0] || '').replace(/\/$/, '');
+const APP_URL = 'https://loris-five.vercel.app';
 const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 app.post(

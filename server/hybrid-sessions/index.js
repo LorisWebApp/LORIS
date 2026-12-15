@@ -1628,7 +1628,7 @@ app.post(
 // Platform Manager notifications use Resend's authenticated HTTP API.
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
 const EMAIL_FROM = (process.env.EMAIL_FROM || '').replace(/[\r\n]+/g, ' ').trim();
-const APP_URL = (process.env.APP_URL || [...allowedOrigins][0] || '').replace(/\/$/, '');
+const APP_URL = 'https://loris-five.vercel.app';
 const escapeHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function organisationLoginUrl() {
   try {
