@@ -7,6 +7,7 @@ import {
   ConfirmationDialog, ToastNotification, SearchBar, Modal
 } from "../shared";
 import { FileText, Video, Headphones, Image as ImageIcon } from "lucide-react";
+import CategoryPicker from "../components/CategoryPicker";
 
 /** Isolated edit form: input typing no longer recreates the modal/focus trap. */
 function EditMaterialForm({ material, onClose, onSaved, onError }: {
@@ -15,6 +16,7 @@ function EditMaterialForm({ material, onClose, onSaved, onError }: {
   const [title, setTitle] = useState(material.title ?? "");
   const [author, setAuthor] = useState(material.author ?? "");
   const [description, setDescription] = useState(material.description ?? "");
+  const [categoryId, setCategoryId] = useState<string>(material.category_id ? String(material.category_id) : "");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const previewUrl = useMemo(() => imageFile ? URL.createObjectURL(imageFile) : null, [imageFile]);
@@ -39,7 +41,17 @@ function EditMaterialForm({ material, onClose, onSaved, onError }: {
         uploadedObjectKeys = Array.isArray(upload.objectKeys) ? upload.objectKeys : [];
         imageUrl = upload.coverUrl;
       }
-      const { data, error } = await supabase.from("materials").update({ title: title.trim(), author, description, image_url: imageUrl }).eq("id", material.id).select("id");
+      const { data, error } = await supabase
+        .from("materials")
+        .update({
+          title: title.trim(),
+          author,
+          description,
+          image_url: imageUrl,
+          ...(categoryId ? { category_id: categoryId } : {}),
+        })
+        .eq("id", material.id)
+        .select("id");
       if (error) throw error;
       if (!data?.length) throw new Error("Update was blocked or the material no longer exists.");
       onSaved();
@@ -57,6 +69,10 @@ function EditMaterialForm({ material, onClose, onSaved, onError }: {
   return <div className="space-y-5 pt-4">
     <div><label className="block text-[13px] font-semibold uppercase tracking-widest text-muted mb-2">Title</label><input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full border-b border-line bg-transparent py-2 text-[16px] text-deep outline-none focus:border-deep" /></div>
     <div><label className="block text-[13px] font-semibold uppercase tracking-widest text-muted mb-2">Author</label><input value={author} onChange={(e) => setAuthor(e.target.value)} className="w-full border-b border-line bg-transparent py-2 text-[16px] text-deep outline-none focus:border-deep" /></div>
+    <div>
+      <label className="block text-[13px] font-semibold uppercase tracking-widest text-muted mb-2">Category</label>
+      <CategoryPicker value={categoryId} onChange={setCategoryId} />
+    </div>
     <div><label className="block text-[13px] font-semibold uppercase tracking-widest text-muted mb-2">Description</label><textarea value={description} onChange={(e) => setDescription(e.target.value)} className="w-full border border-line bg-transparent p-3 rounded-md text-[15px] text-deep outline-none focus:border-deep h-24 resize-none" /></div>
     <div><label className="block text-[13px] font-semibold uppercase tracking-widest text-muted mb-2">Replace Cover Image</label><div className="flex items-center gap-4"><div className="h-12 w-12 bg-mint rounded border border-line flex items-center justify-center overflow-hidden shrink-0">{previewUrl ? <img src={previewUrl} className="h-full w-full object-cover" /> : material.image_url ? <img src={material.image_url} className="h-full w-full object-cover" /> : <ImageIcon size={20} className="text-muted" />}</div><input type="file" accept="image/*" onChange={(e) => setImageFile(e.target.files?.[0] ?? null)} className="w-full text-[14px] text-ink file:mr-4 file:border-0 file:bg-mint file:px-4 file:py-2 file:text-[14px] file:font-semibold file:text-deep" /></div></div>
     <div className="flex justify-end gap-3 border-t border-line pt-5"><Button variant="text" onClick={onClose} disabled={saving}>Cancel</Button><Button onClick={() => void handleSave()} loading={saving}>Save Changes</Button></div>

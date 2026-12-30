@@ -6,9 +6,8 @@ import {
   PageHeader, Button, ToastNotification, SearchBar, ConfirmationDialog, TabNavigation, DataTable, EmptyState,
   Pagination, SectionHeader, StatDisplay, StatusBadge, UserAvatar, type DataTableColumn,
 } from '../shared';
-import { InvitationAdmin } from '../Components/InvitationAdmin';
-import { AddMemberModal } from '../Components/AddMemberModal';
-
+import { InvitationAdmin } from '../components/InvitationAdmin';
+import { AddMemberModal } from '../components/AddMemberModal';
 type PersonProfile = { id: string; full_name?: string; email?: string } | null;
 type MemberRow = { id: string; user_id: string; organisation_id: number; role: 'admin' | 'end_user'; status: 'pending' | 'active' | 'suspended'; joined_at: string; profile?: PersonProfile };
 type TabId = 'members' | 'invitations';

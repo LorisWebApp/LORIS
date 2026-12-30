@@ -70,15 +70,18 @@ export function Modal({ open, onClose, title, description, children, actions, si
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         onMouseDown={(e) => e.stopPropagation()}
-        className={cx('w-full bg-white p-7 shadow-[0_12px_40px_rgba(5,32,30,0.3)] outline-none', widths[size])}
+        className={cx(
+          'flex max-h-[90vh] w-full flex-col bg-white p-7 shadow-[0_12px_40px_rgba(5,32,30,0.3)] outline-none',
+          widths[size],
+        )}
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex shrink-0 items-start justify-between gap-4">
           <h2 id={titleId} className="text-[26px] font-medium leading-tight text-deep">{title}</h2>
           {dismissible && <button onClick={onClose} aria-label="Close" className="-mr-1 rounded p-1 text-muted hover:text-deep"><X size={18} /></button>}
         </div>
-        {description && <p id={descId} className="mt-2 text-[16px] leading-6 text-ink/75">{description}</p>}
-        {children && <div className="mt-5">{children}</div>}
-        {actions && <div className="mt-7 flex flex-wrap justify-end gap-2 border-t border-line pt-5">{actions}</div>}
+        {description && <p id={descId} className="mt-2 shrink-0 text-[16px] leading-6 text-ink/75">{description}</p>}
+        {children && <div className="mt-5 min-h-0 flex-1 overflow-y-auto pr-1">{children}</div>}
+        {actions && <div className="mt-7 flex shrink-0 flex-wrap justify-end gap-2 border-t border-line pt-5">{actions}</div>}
       </div>
     </div>,
     document.body,
