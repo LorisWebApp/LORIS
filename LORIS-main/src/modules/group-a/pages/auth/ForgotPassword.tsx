@@ -8,7 +8,7 @@ import Input from '../../components/common/Input'
 import { Button } from '../../components/shared/buttons/Button'
 import { Alert } from '../../components/shared/feedback/Alert'
 
-import { requestPasswordReset } from '../../services/auth.service'
+import { supabase } from '../../services/supabase'
 
 function ForgotPassword() {
   const [email, setEmail] = useState('')
@@ -24,7 +24,13 @@ function ForgotPassword() {
     setLoading(true)
 
     try {
-      await requestPasswordReset(email)
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      })
+
+      if (error) {
+        throw error
+      }
 
       setSuccessMessage(
         'Password reset instructions have been sent. Please check your email.'

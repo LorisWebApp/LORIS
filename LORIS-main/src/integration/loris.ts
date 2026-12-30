@@ -40,7 +40,7 @@ export const ROUTES = {
 } as const;
 
 // Without a base URL these calls would hit the static frontend host instead of the Express API.
-const API_ORIGIN = toHttps(((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').trim().replace(/\/+$/, '').replace(/\/api$/i, ''));
+const API_ORIGIN = toHttps(((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').trim().replace(/\/+$/, ''));
 export const lorisApi = createLorisApiAdapter({ getAccessToken, baseUrl: API_ORIGIN });
 
 export interface ReaderRequest { metadata: OfflineMaterialMetadata; objectUrl: string }

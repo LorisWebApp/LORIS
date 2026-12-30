@@ -4,7 +4,7 @@ import { WifiOff } from 'lucide-react';
 import { useConnectivity } from '../../hooks/useConnectivity';
 
 /** Paths that already work without a connection, so the prompt is not needed there. */
-const OFFLINE_SAFE_PREFIXES = ['/offline-library', '/offline-viewer', '/offline-reader'];
+const OFFLINE_SAFE_PREFIXES = ['/offline-library', '/offline-viewer', '/offline-reader', '/user/reader'];
 
 /**
  * Pops up when the device has no internet connection, on page load/refresh or

@@ -1,5 +1,5 @@
-import { Pencil, Trash2 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { Pencil, Search, Trash2, X } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 
 import { HIGHLIGHT_DOT } from "../../components/reader/highlightStyles";
 import { NoteEditorModal } from "../../components/reader/NoteEditorModal";
@@ -19,7 +19,6 @@ import {
 } from "../../components/user/sharedUi";
 
 import { USER_ROUTES } from "../../config/userRoutes";
-
 import { useAnnotations } from "../../hooks/useAnnotations";
 
 import type { Bookmark, Highlight, Note } from "../../types/reader.types";
@@ -42,6 +41,16 @@ interface Row {
   createdAt: string;
 }
 
+interface SearchResult {
+  id: string;
+  kind: "Bookmark" | "Note" | "Highlight";
+  materialId: string;
+  materialTitle: string;
+  page: number;
+  content: string;
+  createdAt: string;
+}
+
 /**
  * Notes, bookmarks and highlights across every material.
  *
@@ -52,6 +61,7 @@ export function NotesAndBookmarks() {
   const annotations = useAnnotations();
 
   const [tab, setTab] = useState<Tab>("bookmarks");
+  const [searchTerm, setSearchTerm] = useState("");
   const [editing, setEditing] = useState<Note | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -64,6 +74,98 @@ export function NotesAndBookmarks() {
   const closeToast = useCallback(() => {
     setToast(null);
   }, []);
+
+  /**
+   * Searches all three annotation categories.
+   * Results are filtered by the currently selected tab.
+   */
+  const searchResults = useMemo<SearchResult[]>(() => {
+    const term = searchTerm.trim().toLowerCase();
+
+    if (!term) return [];
+
+    const matchingBookmarks = annotations.bookmarks
+      .filter((bookmark) => {
+        const searchableText = [bookmark.label ?? "", bookmark.materialTitle]
+          .join(" ")
+          .toLowerCase();
+
+        return searchableText.includes(term);
+      })
+      .map(
+        (bookmark): SearchResult => ({
+          id: bookmark.id,
+          kind: "Bookmark",
+          materialId: bookmark.materialId,
+          materialTitle: bookmark.materialTitle,
+          page: bookmark.page,
+          content: bookmark.label ?? "",
+          createdAt: bookmark.createdAt,
+        }),
+      );
+
+    const matchingNotes = annotations.notes
+      .filter((note) => {
+        const searchableText = [note.text, note.quote ?? "", note.materialTitle]
+          .join(" ")
+          .toLowerCase();
+
+        return searchableText.includes(term);
+      })
+      .map(
+        (note): SearchResult => ({
+          id: note.id,
+          kind: "Note",
+          materialId: note.materialId,
+          materialTitle: note.materialTitle,
+          page: note.page,
+          content: note.text,
+          createdAt: note.createdAt,
+        }),
+      );
+
+    const matchingHighlights = annotations.highlights
+      .filter((highlight) => {
+        const searchableText = [highlight.text, highlight.materialTitle]
+          .join(" ")
+          .toLowerCase();
+
+        return searchableText.includes(term);
+      })
+      .map(
+        (highlight): SearchResult => ({
+          id: highlight.id,
+          kind: "Highlight",
+          materialId: highlight.materialId,
+          materialTitle: highlight.materialTitle,
+          page: highlight.page,
+          content: highlight.text,
+          createdAt: highlight.createdAt,
+        }),
+      );
+
+    const allResults = [
+      ...matchingBookmarks,
+      ...matchingNotes,
+      ...matchingHighlights,
+    ];
+
+    const selectedKind = {
+      bookmarks: "Bookmark",
+      notes: "Note",
+      highlights: "Highlight",
+    }[tab];
+
+    return allResults
+      .filter((result) => result.kind === selectedKind)
+      .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+  }, [
+    searchTerm,
+    tab,
+    annotations.bookmarks,
+    annotations.notes,
+    annotations.highlights,
+  ]);
 
   /**
    * Deletes the selected annotation after confirmation.
@@ -195,6 +297,12 @@ export function NotesAndBookmarks() {
     />
   );
 
+  const searchCategory = {
+    bookmarks: "bookmarks",
+    notes: "notes",
+    highlights: "highlights",
+  }[tab];
+
   return (
     <div className="min-h-screen">
       {/* Page heading */}
@@ -208,11 +316,55 @@ export function NotesAndBookmarks() {
       />
 
       <div className="mx-auto w-full max-w-[1312px] px-4 py-8 lg:px-10">
+        {/* Search */}
+        <div className="mb-6">
+          <label
+            htmlFor="annotation-search"
+            className="mb-2 block text-sm font-semibold text-ink"
+          >
+            Search your notes, bookmarks and highlights
+          </label>
+
+          <div className="flex items-center gap-3 rounded-xl border border-border bg-white px-4 py-3 shadow-sm focus-within:border-ink">
+            <Search size={19} className="shrink-0 text-muted" aria-hidden />
+
+            <input
+              id="annotation-search"
+              type="search"
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search by keyword, phrase or material title..."
+              className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+              aria-describedby="annotation-search-help"
+            />
+
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="rounded-md p-1 text-muted transition hover:bg-paper hover:text-ink"
+                aria-label="Clear search"
+              >
+                <X size={17} aria-hidden />
+              </button>
+            )}
+          </div>
+
+          <p id="annotation-search-help" className="mt-2 text-xs text-muted">
+            Search across your saved bookmarks, notes and highlights. Select a
+            category below to filter the results.
+          </p>
+        </div>
+
         {/* Annotation tabs */}
         <TabNavigation
           aria-label="Annotation types"
           activeId={tab}
-          onChange={(id) => setTab(id as Tab)}
+          onChange={(id) => {
+            if (id === "bookmarks" || id === "notes" || id === "highlights") {
+              setTab(id);
+            }
+          }}
           tabs={[
             {
               id: "bookmarks",
@@ -255,81 +407,181 @@ export function NotesAndBookmarks() {
             </Alert>
           )}
 
-          {/* Bookmarks */}
-          {annotations.state === "ready" && tab === "bookmarks" && (
-            <DataTable<Bookmark>
-              caption="Bookmarks"
-              rows={annotations.bookmarks}
-              getRowKey={(row) => row.id}
-              columns={base<Bookmark>("bookmarks", () => "")}
-              emptyState={empty(
-                "No bookmarks yet",
-                "Use the bookmark button in the reader to mark a page.",
-              )}
-            />
-          )}
+          {/* Filtered search results */}
+          {annotations.state === "ready" && searchTerm.trim() !== "" && (
+            <section aria-live="polite">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-ink">
+                  {tab === "bookmarks" && "Bookmark search results"}
+                  {tab === "notes" && "Note search results"}
+                  {tab === "highlights" && "Highlight search results"}
+                </h2>
 
-          {/* Notes */}
-          {annotations.state === "ready" && tab === "notes" && (
-            <DataTable<Note>
-              caption="Notes"
-              rows={annotations.notes}
-              getRowKey={(row) => row.id}
-              columns={base<Note>(
-                "notes",
-                (note) => (
-                  <span>
-                    {note.quote && (
-                      <em className="mb-1 block font-serif text-ink/75">
-                        “{note.quote}”
-                      </em>
-                    )}
+                <span className="text-sm text-muted">
+                  {searchResults.length}{" "}
+                  {searchResults.length === 1 ? "result" : "results"}
+                </span>
+              </div>
 
-                    {note.text}
-                  </span>
-                ),
-                (note) => (
-                  <Button
-                    variant="icon"
-                    size="sm"
-                    aria-label={`Edit note on page ${note.page} of ${note.materialTitle}`}
-                    onClick={() => setEditing(note)}
-                  >
-                    <Pencil size={14} aria-hidden />
-                  </Button>
-                ),
-              )}
-              emptyState={empty(
-                "No notes yet",
-                "Select text in the reader and choose Note.",
-              )}
-            />
-          )}
-
-          {/* Highlights */}
-          {annotations.state === "ready" && tab === "highlights" && (
-            <DataTable<Highlight>
-              caption="Highlights"
-              rows={annotations.highlights}
-              getRowKey={(row) => row.id}
-              columns={base<Highlight>("highlights", (highlight) => (
-                <span className="flex items-start gap-2">
-                  <span
-                    className={cx(
-                      "mt-2 size-2 shrink-0 rounded-full",
-                      HIGHLIGHT_DOT[highlight.color],
-                    )}
+              {searchResults.length === 0 ? (
+                <div className="rounded-xl border border-border bg-white px-6 py-10 text-center">
+                  <Search
+                    size={28}
+                    className="mx-auto mb-3 text-muted"
                     aria-hidden
                   />
 
-                  <em className="font-serif">“{highlight.text}”</em>
-                </span>
-              ))}
-              emptyState={empty(
-                "No highlights yet",
-                "Select text in the reader and pick a colour.",
+                  <h3 className="font-semibold text-ink">
+                    No matching {searchCategory}
+                  </h3>
+
+                  <p className="mt-2 text-sm text-muted">
+                    Try another keyword or phrase, or select another category.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {searchResults.map((result) => (
+                    <article
+                      key={`${result.kind}-${result.id}`}
+                      className="rounded-xl border border-border bg-white p-4 shadow-sm"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-2 flex flex-wrap items-center gap-2">
+                            <span
+                              className={cx(
+                                "rounded-full px-2.5 py-1 text-xs font-semibold",
+                                result.kind === "Note"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : result.kind === "Bookmark"
+                                    ? "bg-blue-100 text-blue-800"
+                                    : "bg-green-100 text-green-800",
+                              )}
+                            >
+                              {result.kind}
+                            </span>
+
+                            <span className="text-xs text-muted">
+                              Page {result.page}
+                            </span>
+                          </div>
+
+                          <h3 className="font-semibold text-ink">
+                            {result.materialTitle}
+                          </h3>
+
+                          {result.content && (
+                            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-muted">
+                              {result.kind === "Highlight"
+                                ? `“${result.content}”`
+                                : result.content}
+                            </p>
+                          )}
+
+                          <p className="mt-3 text-xs text-muted">
+                            Saved {formatTimeAgo(result.createdAt)}
+                          </p>
+                        </div>
+
+                        <Button
+                          to={USER_ROUTES.reader(
+                            result.materialId,
+                            result.page,
+                          )}
+                          variant="outline"
+                          size="sm"
+                        >
+                          Open page
+                        </Button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
               )}
-            />
+            </section>
+          )}
+
+          {/* Normal annotation tables when search is empty */}
+          {annotations.state === "ready" && searchTerm.trim() === "" && (
+            <>
+              {/* Bookmarks */}
+              {tab === "bookmarks" && (
+                <DataTable<Bookmark>
+                  caption="Bookmarks"
+                  rows={annotations.bookmarks}
+                  getRowKey={(row) => row.id}
+                  columns={base<Bookmark>("bookmarks", () => "")}
+                  emptyState={empty(
+                    "No bookmarks yet",
+                    "Use the bookmark button in the reader to mark a page.",
+                  )}
+                />
+              )}
+
+              {/* Notes */}
+              {tab === "notes" && (
+                <DataTable<Note>
+                  caption="Notes"
+                  rows={annotations.notes}
+                  getRowKey={(row) => row.id}
+                  columns={base<Note>(
+                    "notes",
+                    (note) => (
+                      <span>
+                        {note.quote && (
+                          <em className="mb-1 block font-serif text-ink/75">
+                            “{note.quote}”
+                          </em>
+                        )}
+
+                        {note.text}
+                      </span>
+                    ),
+                    (note) => (
+                      <Button
+                        variant="icon"
+                        size="sm"
+                        aria-label={`Edit note on page ${note.page} of ${note.materialTitle}`}
+                        onClick={() => setEditing(note)}
+                      >
+                        <Pencil size={14} aria-hidden />
+                      </Button>
+                    ),
+                  )}
+                  emptyState={empty(
+                    "No notes yet",
+                    "Select text in the reader and choose Note.",
+                  )}
+                />
+              )}
+
+              {/* Highlights */}
+              {tab === "highlights" && (
+                <DataTable<Highlight>
+                  caption="Highlights"
+                  rows={annotations.highlights}
+                  getRowKey={(row) => row.id}
+                  columns={base<Highlight>("highlights", (highlight) => (
+                    <span className="flex items-start gap-2">
+                      <span
+                        className={cx(
+                          "mt-2 size-2 shrink-0 rounded-full",
+                          HIGHLIGHT_DOT[highlight.color],
+                        )}
+                        aria-hidden
+                      />
+
+                      <em className="font-serif">“{highlight.text}”</em>
+                    </span>
+                  ))}
+                  emptyState={empty(
+                    "No highlights yet",
+                    "Select text in the reader and pick a colour.",
+                  )}
+                />
+              )}
+            </>
           )}
         </div>
       </div>

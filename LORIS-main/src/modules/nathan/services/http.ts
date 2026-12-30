@@ -4,20 +4,27 @@
  * services at it instead and delete this file.
  */
 import { ApiError } from './apiError';
+import { toHttps } from '../../../lib/secureUrl';
 
 export { ApiError };
 
 /** Real API-only HTTP wrapper. Mock server fallback has been removed. */
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api').replace(/\/$/, '');
-const LEGACY_TOKEN_KEY = 'loris.accessToken';
-
-// Remove the bearer token left by older Nathan builds. Nathan now shares Group A's
-// HttpOnly cookie session and must not send a stale token ahead of that cookie.
-if (typeof window !== 'undefined') {
-  try { window.localStorage.removeItem(LEGACY_TOKEN_KEY); } catch { /* storage unavailable */ }
-}
+const API_BASE = toHttps(((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api').replace(/\/$/, ''));
+const TOKEN_KEY = 'loris.accessToken';
 
 export const UNAUTHORIZED_EVENT = 'loris:unauthorized';
+
+export const tokenStore = {
+  get(): string | null {
+    try { return window.localStorage.getItem(TOKEN_KEY); } catch { return null; }
+  },
+  set(token: string) {
+    try { window.localStorage.setItem(TOKEN_KEY, token); } catch { /* storage unavailable */ }
+  },
+  clear() {
+    try { window.localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ }
+  },
+};
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -44,7 +51,8 @@ export async function request<T = void>(path: string, options: RequestOptions = 
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
   // For FormData the browser sets the multipart Content-Type (with boundary) itself.
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
-
+  const token = tokenStore.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
 
   let response: Response;
   try {

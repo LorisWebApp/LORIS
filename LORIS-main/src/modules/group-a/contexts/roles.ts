@@ -19,8 +19,6 @@ export interface Membership {
 export interface RoleState {
   profile: Profile | null
   memberships: Membership[]
-  /** Latest organisation registration request status returned by the backend. */
-  organisationRequestStatus?: string | null
   /** Set when the account must not be signed in (e.g. organisation request still pending). */
   blocked?: string
 }

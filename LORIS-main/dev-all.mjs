@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const backendDir = path.join(root, 'LORIS-backend-hybrid-sessions');
+const backendDir = path.join(root, 'server');
 const viteBin = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
 
 const children = [

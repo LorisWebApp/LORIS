@@ -153,6 +153,7 @@ export function AssistantWidget() {
           initials={user.initials}
           onFeedback={setFeedback}
           onBackToFaq={() => inputRef.current?.focus()}
+          onSuggest={(q) => send(q, 'suggested_topic')}
         />
 
         {loading && <TypingIndicator />}

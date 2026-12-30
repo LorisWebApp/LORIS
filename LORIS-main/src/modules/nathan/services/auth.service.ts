@@ -1,19 +1,25 @@
 import type { User } from '../types/user';
-import { request } from './http';
+import { request, tokenStore } from './http';
 
 export interface LoginPayload { organisationName: string; email: string; password: string }
 export interface RegisterPayload { invitationCode: string; fullName: string; email: string; password: string }
 
-/** POST /auth/login. The server establishes the HttpOnly session cookie. */
+/** POST /auth/login -> { user, accessToken? }. Cookie-only sessions may omit accessToken. */
 export async function login(payload: LoginPayload): Promise<User> {
-  const res = await request<{ user: User }>('/auth/login', { method: 'POST', body: payload, silent401: true });
+  const res = await request<{ user: User; accessToken?: string }>('/auth/login', { method: 'POST', body: payload, silent401: true });
+  if (res.accessToken) tokenStore.set(res.accessToken);
   return res.user;
 }
 
-/** POST /auth/logout. The server revokes and clears the HttpOnly session cookie. */
+/** POST /auth/logout. The local session is always cleared, even if the call fails. */
 export async function logout(): Promise<void> {
-  await request('/auth/logout', { method: 'POST', silent401: true });
+  try {
+    await request('/auth/logout', { method: 'POST', silent401: true });
+  } finally {
+    tokenStore.clear();
+  }
 }
+
 /** GET /auth/me -> { user } */
 export async function getCurrentUser(signal?: AbortSignal): Promise<User> {
   const res = await request<{ user: User }>('/auth/me', { signal, silent401: true });

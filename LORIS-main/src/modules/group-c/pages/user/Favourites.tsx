@@ -25,6 +25,7 @@ import { USER_ROUTES } from "../../config/userRoutes";
 import { useMyLibrary, type LibraryItem } from "../../hooks/useMyLibrary";
 
 import { formatTimeAgo } from "../../utils/libraryFormat";
+import { FORMAT_OPTIONS } from "../../types/userLibrary.types";
 
 type Tab = "all" | "reading" | "favourites" | "offline";
 type Sort = "recent" | "title" | "author";
@@ -105,14 +106,6 @@ export function Favourites() {
 
       offline: lib.items.filter(tabMatch.offline).length,
     }),
-    [lib.items],
-  );
-
-  /**
-   * Available material formats.
-   */
-  const formats = useMemo(
-    () => [...new Set(lib.items.map((item) => item.material.format))].sort(),
     [lib.items],
   );
 
@@ -267,9 +260,9 @@ export function Favourites() {
                   value: "all",
                   label: "All formats",
                 },
-                ...formats.map((itemFormat) => ({
-                  value: itemFormat,
-                  label: itemFormat,
+                ...FORMAT_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
                 })),
               ]}
             />

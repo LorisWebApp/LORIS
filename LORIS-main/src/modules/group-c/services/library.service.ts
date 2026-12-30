@@ -1,10 +1,9 @@
 import { supabase } from '../../../services/supabase';
-import type { LibraryMaterial, ShelfEntry } from '../types/userLibrary.types';
+import { formatFromFileType, type LibraryMaterial, type ShelfEntry } from '../types/userLibrary.types';
 
 export interface LibraryOverview { favourites: LibraryMaterial[]; inProgress: ShelfEntry[]; completed: ShelfEntry[] }
 function mapMaterial(row: Record<string, any>): LibraryMaterial {
-  const raw = String(row.file_type ?? '').toLowerCase();
-  const format = raw.includes('pdf') ? 'PDF' : raw.includes('epub') ? 'EPUB' : raw.includes('audio') || raw.includes('mpeg') ? 'MP3' : raw.includes('video') || raw.includes('mp4') ? 'MP4' : 'PDF';
+  const format = formatFromFileType(row.file_type, row.file_url);
   return { id: row.id, title: row.title, author: row.author ?? '', category: row.category?.name ?? 'General', format, kind: format === 'MP3' ? 'audio' : format === 'MP4' ? 'video' : 'book', coverUrl: row.image_url ?? null, fileSizeBytes: row.file_size ?? undefined };
 }
 export async function getLibrary(): Promise<LibraryOverview> {

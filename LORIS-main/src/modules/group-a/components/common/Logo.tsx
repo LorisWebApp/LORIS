@@ -11,7 +11,7 @@ function Logo() {
       />
 
       <h1 className="text-3xl font-serif font-bold text-teal-900">
-        Loris Web Library
+        LORIS
       </h1>
 
       <p className="mt-2 text-xs tracking-[0.3em] text-teal-800">

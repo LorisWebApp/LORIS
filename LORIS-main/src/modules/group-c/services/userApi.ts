@@ -42,6 +42,30 @@ export async function getAccessToken(): Promise<string | null> {
 }
 
 /**
+ * Returns the tenant header for a material after resolving its authoritative
+ * organisation_id from Supabase. Never accept an organisation ID from a URL
+ * or user-controlled form as the source of truth.
+ */
+export async function getMaterialOrganisationHeaders(
+  materialId: string,
+): Promise<Record<string, string>> {
+  if (!materialId.trim()) throw new Error("A valid material ID is required.");
+
+  const { data, error } = await supabase
+    .from("materials")
+    .select("organisation_id")
+    .eq("id", materialId)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) throw new Error("The requested material could not be found.");
+
+  return data.organisation_id == null
+    ? {}
+    : { "X-Organisation-Id": String(data.organisation_id) };
+}
+
+/**
  * Standard API error.
  * Status 0 represents a network or connection failure.
  */

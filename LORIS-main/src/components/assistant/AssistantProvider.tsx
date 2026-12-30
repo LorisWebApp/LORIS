@@ -51,6 +51,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const sessionId = useRef(initial.sessionId);
   const abort = useRef<AbortController | null>(null);
+  const messagesRef = useRef<ChatMessage[]>(initial.messages);
+  messagesRef.current = messages;
 
   useEffect(() => {
     try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId: sessionId.current, messages })); } catch { /* storage unavailable */ }
@@ -66,8 +68,11 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setMessages((cur) => [...cur, { id: uid(), role: 'user', text, at: new Date().toISOString() }]);
 
-    askAssistant({ operation, query: text, sessionId: sessionId.current }, controller.signal)
-      .then((r) => ({ text: r.text, topic: r.matchedTopic, botKind: r.botKind }))
+    // The most recent answer's topic lets the engine resolve follow-ups ("tell me more", "what if it expired?").
+    const lastTopic = [...messagesRef.current].reverse().find((m) => m.role === 'bot' && m.topic)?.topic ?? null;
+
+    askAssistant({ operation, query: text, sessionId: sessionId.current, lastTopic }, controller.signal)
+      .then((r) => ({ text: r.text, topic: r.matchedTopic, botKind: r.botKind, suggestions: r.suggestions, smalltalk: r.smalltalk }))
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return null;
         return { text: 'Sorry, I could not reach the assistant just now. Please try again, or contact the library support desk.', topic: null, botKind: 'handoff' as const };

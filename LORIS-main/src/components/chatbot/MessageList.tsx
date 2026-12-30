@@ -11,6 +11,8 @@ interface Props {
   initials: string;
   onFeedback: (id: string, v: 'yes' | 'no') => void;
   onBackToFaq: () => void;
+  /** Sends a clickable suggestion as the user's next question. */
+  onSuggest?: (question: string) => void;
   className?: string;
 }
 
@@ -22,7 +24,10 @@ function Text({ text }: { text: string }) {
   return <>{text.split('\n').map((line, i) => <p key={i} className={i ? 'mt-2' : ''}>{line}</p>)}</>;
 }
 
-export function MessageList({ messages, mobile, initials, onFeedback, onBackToFaq, className = '' }: Props) {
+const OFFLINE_TOPICS = new Set(['save-offline', 'offline-library', 'offline-storage', 'offline-expiry']);
+const SUPPORT_TOPICS = new Set(['support', 'reader-problem', 'access-denied', 'signin-problem', 'delete-account']);
+
+export function MessageList({ messages, mobile, initials, onFeedback, onBackToFaq, onSuggest, className = '' }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages.length]);
 
@@ -51,10 +56,17 @@ export function MessageList({ messages, mobile, initials, onFeedback, onBackToFa
                 <div className={`rounded-2xl rounded-tl-md px-4 py-3.5 text-[16px] leading-6 text-deep ${mobile ? 'bg-white shadow-[0_1px_6px_rgba(9,47,44,0.06)]' : 'bg-mint'} ${handoff && !mobile ? 'w-full' : 'w-fit'}`}>
                   {handoff && !mobile && <HandoffTitle />}
                   <Text text={m.text} />
-                  {m.topic && (m.topic === 'save-offline' || m.topic === 'offline-library') && <OfflineExtras mobile={mobile} />}
-                  {m.topic === 'support' && <SupportExtras mobile={mobile} />}
+                  {m.topic && OFFLINE_TOPICS.has(m.topic) && <OfflineExtras mobile={mobile} />}
+                  {m.topic && SUPPORT_TOPICS.has(m.topic) && <SupportExtras mobile={mobile} />}
                   {handoff && <HandoffExtras mobile={mobile} onBackToFaq={onBackToFaq} />}
-                  {m.botKind === 'matched' && (
+                  {m.suggestions?.length && onSuggest ? (
+                    <div className="mt-3 flex flex-wrap gap-2" aria-label="Suggested questions">
+                      {m.suggestions.map((q) => (
+                        <button key={q} type="button" onClick={() => onSuggest(q)} className="rounded-full border border-line bg-white px-3 py-1.5 text-left text-[14px] font-semibold text-ink hover:border-brand hover:text-brand">{q}</button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {m.botKind === 'matched' && !m.smalltalk && (
                     <p className="mt-3 flex items-center justify-end gap-2 text-[13px] text-muted">
                       Was this helpful?
                       {(['yes', 'no'] as const).map((v) => (

@@ -12,6 +12,10 @@ export interface ChatMessage {
   /** Knowledge-base topic id returned by the engine, if any. */
   topic?: string | null;
   feedback?: 'yes' | 'no';
+  /** Clickable follow-up questions offered with this reply ("Did you mean…?"). */
+  suggestions?: string[];
+  /** Greetings and similar replies: no helpfulness prompt. */
+  smalltalk?: boolean;
 }
 
 export const SUGGESTED_TOPICS: { question: string; chip: string }[] = [
