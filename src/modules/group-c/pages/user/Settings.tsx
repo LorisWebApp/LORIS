@@ -1,5 +1,8 @@
 import { useCallback, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+
+import { useAuth } from "../../../group-a/contexts/AuthContext";
+import { apiRequest } from "../../services/userApi";
 
 import { USER_ROUTES } from "../../config/userRoutes";
 import { FONT_SCALES } from "../../components/reader/ReaderControls";
@@ -55,8 +58,14 @@ function getFontIndex(index: number): number {
 export function Settings() {
   const { prefs, update, reset } = usePreferences();
 
-  const [confirmReset, setConfirmReset] = useState(false);
+  const navigate = useNavigate();
+  const { signOut } = useAuth();
 
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const [confirmReset, setConfirmReset] = useState(false);
+  
   const [toast, setToast] = useState<{
     variant: "success" | "error";
     message: string;
@@ -65,6 +74,35 @@ export function Settings() {
   const closeToast = useCallback(() => {
     setToast(null);
   }, []);
+
+  const handleDeleteAccount = async () => {
+  setDeleting(true);
+
+  try {
+    // Request account deletion from the backend
+    await apiRequest("/account/delete", {
+      method: "DELETE",
+    });
+
+    // Sign the user out
+    await signOut();
+
+    // Redirect to the login page
+    navigate("/personal/login", { replace: true });
+
+  } catch (error) {
+    setToast({
+      variant: "error",
+      message:
+        error instanceof Error
+          ? error.message
+          : "We couldn't delete your account. Please try again.",
+    });
+  } finally {
+    setDeleting(false);
+    setConfirmDelete(false);
+  }
+};
 
   /** Every control saves immediately. */
   const change = (fn: (p: Preferences) => Preferences) => {
@@ -404,6 +442,27 @@ export function Settings() {
               Reset all preferences
             </Button>
           </section>
+          {/* Delete My Account */}
+          <section aria-label="Delete My Account" className={card}>
+            <SectionHeader
+              title="Delete My Account"
+              size="sm"
+              as="h2"
+              divider
+            />
+
+            <p className="m-0 text-[15px] text-muted">
+              Permanently delete your LORIS account and profile. This action
+              cannot be undone.
+            </p>
+
+            <Button
+              variant="danger"
+              onClick={() => setConfirmDelete(true)}
+            >
+              Delete Account
+            </Button>
+          </section>
         </div>
 
         {/* Reading preview */}
@@ -462,6 +521,19 @@ export function Settings() {
                 },
           );
         }}
+      />
+
+            {/* Delete account confirmation */}
+      <ConfirmationDialog
+        open={confirmDelete}
+        title="Delete your account?"
+        description="Are you sure you want to permanently delete your LORIS account? Your profile and organisation memberships will also be removed. This action cannot be undone."
+        confirmLabel="Delete Account"
+        cancelLabel="Keep My Account"
+        tone="danger"
+        loading={deleting}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={handleDeleteAccount}
       />
 
       {/* Feedback notification */}

@@ -488,6 +488,148 @@ async function supabaseAuthAdmin(path, options = {}) {
   return { ok: response.ok, status: response.status, body };
 }
 
+
+// Self-service account deletion for an authenticated end user.
+app.delete(
+  '/api/account/delete',
+  rateLimit({ limit: 3, keyPrefix: 'account-delete' }),
+
+  // This endpoint only requires Supabase configuration, not R2.
+  (req, res, next) => {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
+      return res.status(503).json({
+        error: 'Supabase server configuration is incomplete.',
+      });
+    }
+
+    next();
+  },
+
+  authenticate,
+
+  rateLimit({
+    limit: 2,
+    keyPrefix: 'account-delete-user',
+    keyGenerator: (req) => req.authUser.id,
+  }),
+
+  async (req, res) => {
+    let authAccountDeleted = false;
+
+    try {
+      // Always use the authenticated user's ID.
+      const authUserId = req.authUser.id;
+
+      // Find the user's corresponding LORIS profile.
+      const profile = await getProfile(authUserId);
+
+      if (!profile) {
+        return res.status(404).json({
+          error: 'Your account profile could not be found.',
+        });
+      }
+
+      // Platform managers cannot use the end-user deletion process.
+      if (profile.platform_role === 'platform_manager') {
+        return res.status(403).json({
+          error: 'This account cannot be deleted through self-service.',
+        });
+      }
+
+      // Keep organisation-admin account handling separate.
+      const membershipQuery = new URLSearchParams({
+        select: 'role',
+        user_id: `eq.${profile.id}`,
+        status: 'eq.active',
+      });
+
+      const memberships = await supabaseRest(
+        `Memberships?${membershipQuery.toString()}`
+      );
+
+      if (
+        Array.isArray(memberships) &&
+        memberships.some((membership) => membership.role === 'admin')
+      ) {
+        return res.status(403).json({
+          error:
+            'This account cannot be deleted through the end-user self-service process.',
+        });
+      }
+
+      // Delete the authenticated Supabase Auth account.
+      const authDeletion = await supabaseAuthAdmin(
+        `users/${encodeURIComponent(authUserId)}`,
+        { method: 'DELETE' }
+      );
+
+      if (!authDeletion.ok) {
+        console.error(
+          'Self-service Auth deletion failed with status:',
+          authDeletion.status
+        );
+
+        return res.status(503).json({
+          error: 'Your account could not be deleted. Please try again.',
+        });
+      }
+
+      authAccountDeleted = true;
+
+      // Supabase may already have removed the profile through a
+      // foreign-key cascade. Check before attempting another deletion.
+      let remainingProfile = await getProfile(authUserId);
+
+      if (remainingProfile) {
+        // If the profile still exists, explicitly delete it.
+        const profileQuery = new URLSearchParams({
+          id: `eq.${remainingProfile.id}`,
+        });
+
+        await supabaseRest(
+          `Profiles?${profileQuery.toString()}`,
+          {
+            method: 'DELETE',
+            headers: { Prefer: 'return=representation' },
+          }
+        );
+
+        // Verify that the profile is actually gone.
+        remainingProfile = await getProfile(authUserId);
+      }
+
+      if (remainingProfile) {
+        throw new Error(
+          'Auth account was deleted, but the matching profile still exists.'
+        );
+      }
+
+      return res.status(200).json({
+        message: 'Your account has been deleted successfully.',
+      });
+
+    } catch (error) {
+      console.error(
+        'Self-service account deletion failed:',
+        error.message
+      );
+
+      if (authAccountDeleted) {
+        return res.status(500).json({
+          error:
+            'Your sign-in account was deleted, but profile cleanup needs administrator attention.',
+        });
+      }
+
+      return res.status(500).json({
+        error:
+          'An error occurred while deleting your account. Please try again.',
+      });
+    }
+  }
+);
+
+
 app.post('/api/organisation/members/create', rateLimit({ limit: 20, keyPrefix: 'org-member-create' }), authenticate, requireOrganisationAdmin, async (req, res) => {
   const { fullName, email, password, role } = req.body || {};
   const name = typeof fullName === 'string' ? fullName.trim() : '';
